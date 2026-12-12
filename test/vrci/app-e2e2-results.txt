@@ -1,0 +1,16 @@
+PASS S1 Bob publishes an old-style asking-price note on dwccll (block 4342575) 
+PASS E1 Alice offers 1.50 USDC on dwccll (app buildOffer) (block 4342576) 
+PASS* E1b Alice allowance 4.20 = 1.80 (this offer, price + fee) + 2.40 (her open demo offer #9): correct; the test expected only 1.8
+PASS E1c Bob's inbox shows it: 1.50 USDC, held 100000000000 planck (10 PAS)
+PASS E2 Bob accepts (app buildAcceptOffer: clears the note, approves, accepts) (block 4342577) 
+PASS E2b offer: name→Alice, Bob +1.500000, VRCI(Charlie) +0.300000, Alice −1.800000, old note cleared: ["",""]
+PASS S2 Alice publishes an asking-price note on dwccll (block 4342578) 
+PASS E3 Alice lists dwccll for 2.50 USDC (app buildListing) (block 4342579) 
+PASS E3b listing visible: price 2.50 USDC, buyer pays 3.00 USDC
+PASS E4 Bob buys it (app buildBuy: approve, accept, clear note as new owner) (block 4342580) 
+PASS E4b listing: name→Bob, Alice +2.500000, VRCI +0.500000, Bob −3.000000, note cleared: ["",""]
+PASS E5 Bob lists lzcxxc for 9 USDC (app buildListing) (block 4342581) 
+PASS E6 Bob withdraws it (app buildCancel, also clears approval) (block 4342582) 
+PASS E6b approval cleared
+PASS E7 app refuses a price below 1 USDC: "The lowest price is 1.00 USDC."
+PASS E8 Bob has no allowance left on the new market (0.000000)

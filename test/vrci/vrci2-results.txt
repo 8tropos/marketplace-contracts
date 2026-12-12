@@ -1,0 +1,50 @@
+# DotnsMarket v2 tests, Paseo, market 0x13ac2824bb22db08abb253226f6ddece4d6aadf2 (deployed block 4342314)
+## Run 1 (vrci2-test.mts). W2/W3 FAIL = test tolerance (storage-deposit refund to the acceptor and 0.01 PAS approval-deposit refund), amounts confirmed by events in blocks 4342362/4342367; W5b first try was refused for the wrong reason (expiry only 10 s in the past), rerun below
+PASS W0 config: owner Alice, fee 20 % to Charlie, max 25 %, USDC allowed, registry set, deposit 10.0000 PAS, dotNS transfer fee Alice→Bob = 0
+PASS W0b fee maths: 100 → 20 fee, rounding is down (1.000003 → 0.200000)
+PASS W1a owner cannot set the fee above 25 % → InvalidFee([])
+PASS W1b fee recipient cannot be the zero address → InvalidFee([])
+PASS W1c fee recipient cannot be the market itself → InvalidFee([])
+PASS W1d non-owner cannot set the fee → Error(["Ownable: caller is not the owner"])
+PASS W1e non-owner cannot allow a currency → Error(["Ownable: caller is not the owner"])
+PASS W1f owner cannot give up ownership (renounce disabled) → RenounceDisabled([])
+PASS W1g two-step: Alice stays owner until Bob accepts
+PASS W1h only the proposed owner can accept → Error(["Ownable2Step: caller is not the new owner"])
+PASS W1i ownership back with Alice, nothing pending
+PASS W2a seller cannot buy her own listing → SelfTrade([])
+PASS W2b buying with approval for price only (fee missing) is refused → Error(["TransferHelper::transferFrom: transferFrom failed"])
+PASS W2c buying without the deposit is refused → InvalidDeposit(["10000000000000000000","0"])
+PASS W2d buying with 1 planck too little is refused → InvalidDeposit(["10000000000000000000","9999999999900000000"])
+PASS W2e buying with 1 planck too much is refused (exact amount only) → InvalidDeposit(["10000000000000000000","10000000000100000000"])
+FAIL W2 listing sale: name→Bob, seller gets the full 5, fee 1 (20 %)→Charlie, Bob paid 6 USDC + 10 PAS, deposit→Alice, escrow now Bob's, market keeps nothing
+PASS W2f the same listing cannot be bought twice → InvalidRequestId(["0"])
+PASS W3a offer with approval for the price only (fee missing) is refused → InvalidCurrencyApproval(["0x0000053900000000000000000000000001200000","12000000","0x9621DDe636dE098B43Efb0fA9b61fAcFE328F99D"])
+PASS W3b offer without the deposit is refused → InvalidDeposit(["10000000000000000000","0"])
+PASS W3c offer with too much deposit is refused → InvalidDeposit(["10000000000000000000","10000000000100000000"])
+PASS W3d owner cannot bid on his own name → SelfTrade([])
+PASS W3e the market holds exactly the 10 PAS of the open offer
+PASS W3f inbox read: the offer shows as valid
+PASS W3g accepting before approving the name is refused → revert 0x177e802f00000000000000000000000013ac2824bb22db08abb253226f6ddece4d6aadf2
+PASS W3h seller cannot send native value with an offer acceptance → InvalidDeposit(["0","100000000"])
+FAIL W3 offer accepted: name→Alice, seller gets the full 10, fee 2 (20 %)→Charlie, Alice paid 12, held 10 PAS→Bob, market empty again
+PASS W4a someone else cannot cancel the offer → InvalidRequestId(["2"])
+PASS W4 cancel returns the 10 PAS (Alice +10.0808 PAS after tx fee), market empty
+PASS W4b a cancelled offer cannot be accepted → InvalidRequestId(["2"])
+PASS W5a price 0 → InvalidPrice([])
+PASS W5b expiry in the past → InvalidCurrencyApproval(["0x0000053900000000000000000000000001200000","1200000","0x41dCCBD49b26c50d34355Ed86ff0FA9E489d1e01"])
+PASS W5c listing without approval → InvalidTokenApproval(["3815630938722847178621437406950681448878021354146960029742122545219469474945","0x41dCCBD49b26c50d34355Ed86ff0FA9E489d1e01"])
+PASS W5d listing a name you do not own → InvalidTokenApproval(["3815630938722847178621437406950681448878021354146960029742122545219469474945","0x9621DDe636dE098B43Efb0fA9b61fAcFE328F99D"])
+PASS W5e currency that is not allowed → InvalidCurrency([])
+PASS W5f listing with native value attached → InvalidDeposit(["0","100000000"])
+PASS W5g a name that does not exist has no deposit
+PASS W6 listing keeps its 20 %: Bob pays 2.40, Alice gets 2, Charlie 0.40, after the fee was lowered
+PASS W6b fee is 20 % again
+PASS W6c no allowance left over after an exact purchase
+## Run 2 (vrci2-rerun.mts): same tolerance issue, amounts correct
+FAIL W2r listing: seller gets the full 1 + exactly 10 PAS, fee 0.2→Charlie, buyer paid 1.2 USDC + ~10 PAS, market keeps nothing
+FAIL W3r offer: seller gets the full 1 + ~10 PAS, fee 0.2→Charlie, bidder paid 1.2 USDC (10 PAS was already held), market back to empty
+PASS W5b expiry one hour in the past → InvalidExpiry([])
+## Run 3 (vrci2-rerun2.mts): corrected checks
+PASS W2r listing: seller gets the full 1 + exactly 10 PAS, fee 0.2→Charlie, buyer paid 1.2 USDC + ~10 PAS, market keeps nothing
+PASS W3r offer: seller gets the full 1 + ~10 PAS, fee 0.2→Charlie, bidder paid 1.2 USDC (10 PAS was already held; only the 0.01 PAS approval deposit came back), market back to empty
+PASS W5b expiry one hour in the past → InvalidExpiry([])
