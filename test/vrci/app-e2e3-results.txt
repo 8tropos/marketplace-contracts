@@ -1,0 +1,20 @@
+PASS S1 Bob publishes an old-style asking-price note on dwccll (block 4343545) 
+PASS E1 Alice offers 1.50 USDC on dwccll (app buildOffer) (block 4343546) 
+PASS E1b Alice's allowance is price + fee = 1.800000 (expect 1.8)
+PASS E1c Bob's inbox shows it: 1.50 USDC, held 100000000000 planck (10 PAS)
+PASS E2 Bob accepts (app buildAcceptOffer: clears the note, approves, accepts) (block 4343547) 
+PASS E2b offer: name→Alice, Bob +1.500000, VRCI(Charlie) +0.300000, Alice −1.800000, old note cleared: ["",""]
+PASS S2 Alice publishes an asking-price note on dwccll (block 4343548) 
+PASS E3 Alice lists dwccll for 2.50 USDC (app buildListing) (block 4343549) 
+PASS E3b listing visible: price 2.50 USDC, buyer pays 3.00 USDC
+PASS E4 Bob buys it (app buildBuy: approve, accept, clear note as new owner) (block 4343550) 
+PASS E4b listing: name→Bob, Alice +2.500000, VRCI +0.500000, Bob −3.000000, note cleared: ["",""]
+PASS E5 Bob lists lzcxxc for 9 USDC (app buildListing) (block 4343551) 
+PASS E6 Bob withdraws it (app buildCancel, also clears approval) (block 4343552) 
+PASS E6b approval cleared
+PASS E7 app refuses a price below the contract minimum (1 USDC): "The lowest price is 1.00 USDC."
+PASS E8 Bob has no allowance left on the new market (0.000000)
+PASS E9 owner (Alice) can build a new staffel in one signature (dry run only, not sent): ok
+PASS E10 a non-owner (Bob) cannot: "Only the owner of the marketplace can change this. (Error(Ownable: caller is not the owner))"
+PASS E11 owner can build the emergency stop (dry run only, not sent): ok
+PASS E12 app reads the staffel from the contract; local fee for 100k = 11,000.00 USDC

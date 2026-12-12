@@ -1,0 +1,63 @@
+PASS A1 getFeeSchedule returns the 5 deployed tiers (20/10/5/2.5/1%)
+PASS A2 feeFor(0.000001 USDC) = 0.000000 (expected 0.000000, 0.00% effective)
+PASS A2 feeFor(1.000000 USDC) = 0.200000 (expected 0.200000, 20.00% effective)
+PASS A2 feeFor(1000.000000 USDC) = 200.000000 (expected 200.000000, 20.00% effective)
+PASS A2 feeFor(10000.000000 USDC) = 2000.000000 (expected 2000.000000, 20.00% effective)
+PASS A2 feeFor(10000.000001 USDC) = 2000.000000 (expected 2000.000000, 19.99% effective)
+PASS A2 feeFor(100000.000000 USDC) = 11000.000000 (expected 11000.000000, 11.00% effective)
+PASS A2 feeFor(1000000.000000 USDC) = 56000.000000 (expected 56000.000000, 5.60% effective)
+PASS A2 feeFor(10000000.000000 USDC) = 281000.000000 (expected 281000.000000, 2.81% effective)
+PASS A2 feeFor(50000000.000000 USDC) = 681000.000000 (expected 681000.000000, 1.36% effective)
+PASS A2 feeFor(3.4028236692093845e+32 USDC) = 3.4028236692093847e+30 (expected 3.4028236692093847e+30, 1.00% effective)
+PASS A3 setFeeSchedule refused: empty schedule → InvalidFee([])
+PASS A3 setFeeSchedule refused: 9 tiers → InvalidFee([])
+PASS A3 setFeeSchedule refused: last tier not open-ended → InvalidFee([])
+PASS A3 setFeeSchedule refused: rate goes up → InvalidFee([])
+PASS A3 setFeeSchedule refused: upTo not rising → InvalidFee([])
+PASS A3 setFeeSchedule refused: rate above 25% → InvalidFee([])
+PASS A3 setFeeSchedule refused: upTo zero → InvalidFee([])
+PASS A4 a flat 25% schedule is accepted (dry run, the maximum)
+PASS A5 non-owner cannot change the schedule → Error(["Ownable: caller is not the owner"])
+PASS A6 setMinPrice(0) refused → InvalidPrice([])
+PASS A7 non-owner cannot pause → Error(["Ownable: caller is not the owner"])
+PASS A8 renounceOwnership disabled → RenounceDisabled([])
+PASS A9 fee recipient 0 refused → InvalidFee([])
+PASS B1 price below minPrice (0.999999) refused → InvalidPrice([])
+PASS B2 listing at 2 USDC stores fee 0.40 (20%)
+PASS B3 open listing keeps its fee 0.40 after the schedule change; new price would get 0.20; listing still valid
+PASS B4 new listing gets fee 0.20; the older listing is no longer valid
+PASS B5 buying the superseded listing refused → Superseded(["0"])
+PASS B6 schedule restored; listing #1 keeps fee 0.20
+PASS B7 buying while paused refused → MarketPaused([])
+PASS B8 new listing while paused refused → MarketPaused([])
+PASS B9 requests show as not valid while paused
+PASS B10 cancel works while paused; the 10 PAS left the market
+PASS B11 listing with only an operator approval refused → InvalidTokenApproval(["48486754214858764637984413905498401165054928665485664334365607882849077112115","0x41dCCBD49b26c50d34355Ed86ff0FA9E489d1e01"])
+PASS B12 buying with the wrong native value refused → InvalidDeposit(["10000000000000000000","9999999999900000000"])
+PASS B13 listing sale: seller +2 USDC and exactly +10 PAS, fee 0.20 to Charlie, buyer −2.2 USDC −~10 PAS, deposit position now Bob's, market keeps nothing
+PASS B14 offer at 3 USDC stores fee 0.60 and holds 10 PAS
+PASS B15 accepting without approving the name refused → revert 0x177e802f000000000000000000000000ab0bf1a419c1224395e184e62f13b12895bd02d7
+FAIL B16 offer sale: seller +3 USDC and ~+10 PAS, fee 0.60 to Charlie, bidder −3.6 USDC (10 PAS was held), deposit position now Alice's, market back to empty
+PASS B17 invariant real market: market native 0.0000 PAS == sum of held 0.0000 PAS (4 requests)
+PASS B16 (re-check of the FAIL above) all contract amounts exact: seller +3 USDC, fee 0.60 to Charlie, bidder −3.6 USDC, market −10 PAS, name and 10 PAS deposit position now Alice's. The bidder's native +0.0100 PAS is the USDC approval deposit (pallet-assets) that is released when the allowance is used up, not a market transfer; the test expected exactly 0 and is fixed to allow 0..0.02 PAS.
+PASS C1 nativeDueFor = 1 PAS deposit + 0.5 PAS transfer fee
+PASS C2 paying only the deposit (no transfer fee) refused → InvalidDeposit(["1500000000000000000","1000000000000000000"])
+PASS C3 listing sale with transfer fee: seller +1 PAS exactly, registrar +0.5 PAS, +1 USDC, fee 0.20, no clear (records stay, as on dotNS today)
+PASS C4 offer without the transfer fee in value refused → InvalidDeposit(["1500000000000000000","1000000000000000000"])
+PASS C5 offer not valid when the transfer fee rises above what it holds
+PASS C6 accepting it refused → InvalidDeposit(["1800000000000000000","1500000000000000000"])
+PASS C7 offer valid again
+PASS C8 offer sale: bidder gets the 0.3 PAS left over back, registrar +0.2, market −1.5, seller +1 USDC, fee 0.20, records cleared
+PASS C9 listing a soulbound name refused → Soulbound(["179711888692203"])
+PASS C10 bidding on a soulbound name refused → Soulbound(["179711888692203"])
+PASS C11 listing not valid once the name is soulbound
+PASS C12 buying it refused → Error(["soulbound"])
+PASS C13 sale where the deposit does not move to the buyer refused → DepositNotMoved(["179711888692203"])
+PASS C14 sale where the name does not move refused → TransferNotDone(["179711888692203"])
+PASS C15 listing not valid when the deposit is not native
+PASS C16 buying it refused → UnsupportedDeposit(["179711888692203"])
+PASS C17 bidding on it refused → UnsupportedDeposit(["179711888692203"])
+PASS C18 price so high the fee does not fit in storage refused (SafeCast) → Error(["SafeCast: value doesn't fit in 96 bits"])
+PASS C19 gas trick: 20 limited dry runs fail, 1 succeed, 0 succeed without paying for the clear (must be 0)
+PASS C20 sale with enough gas clears the records
+PASS C21 invariant mock market: market native 0.0000 PAS == sum of held 0.0000 PAS (3 requests)

@@ -9,6 +9,7 @@ import {IERC165} from "@0xsequence/erc-1155/contracts/interfaces/IERC165.sol";
 import {TransferHelper} from "@uniswap/lib/contracts/libraries/TransferHelper.sol";
 import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/security/ReentrancyGuard.sol";
+import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 
 /// The dotNS registrar (ERC-721). Transfers are payable in dotNS 1.1.0 (cross-tier transfer fee).
 interface IDotnsRegistrar {
@@ -45,11 +46,16 @@ interface IDotnsNameEscrow {
  * Market for dotNS names: listings (seller asks a price) and offers (buyer bids on a name).
  *
  * One rule for both directions: the BUYER pays every cost, the seller receives exactly the price.
- * - The buyer pays the price to the seller and the service fee on top (price * feeBps / 10000) to
- *   the fee recipient, in an allowed ERC-20 currency (USDC).
+ * - The buyer pays the price to the seller and the service fee on top to the fee recipient, in an
+ *   allowed ERC-20 currency (a USD stablecoin with 6 decimals, such as USDC).
+ * - The service fee follows a falling, marginal schedule (like income tax brackets): each band of
+ *   the price is charged at its own rate, and every next band has the same or a lower rate. So the
+ *   fee never jumps when the price goes up, and the effective rate drops for expensive names.
+ *   The fee of a request is computed and stored when the request is created; a later schedule
+ *   change never changes an open request. No band can exceed MAX_FEE_BPS.
  * - The buyer also pays, in the native token (PAS/DOT):
  *   - the name's escrow deposit, to the seller: that deposit moves with the name to the buyer
- *     (dotNS rebinds the escrow position on every transfer);
+ *     (dotNS rebinds the escrow position on every transfer; checked after the transfer);
  *   - the dotNS transfer fee, when dotNS charges one for this transfer (dotNS 1.1.0, cross-tier).
  * - Everything happens in one transaction, or not at all.
  *
@@ -57,9 +63,12 @@ interface IDotnsNameEscrow {
  * seller and to dotNS, any surplus back to the bidder) or cancelled (then all of it goes back to the
  * bidder). The token part is pulled from the bidder on acceptance, using the bidder's ERC-20 approval.
  *
- * No upgrade function. The fee rate of a request is fixed when the request is created and can never
- * exceed MAX_FEE_BPS. The owner can change only the fee (for new requests), the fee recipient and
- * the allowed currencies; the owner can never move names or funds of users.
+ * A name has at most one live listing: a new listing replaces the older ones, and a listing needs a
+ * per-name approval (which dotNS clears on every transfer). Old listings can therefore not come back.
+ *
+ * No upgrade function. The owner can change the fee schedule and minimum price (for new requests),
+ * the fee recipient and the allowed currencies, and can pause new requests and acceptances.
+ * Cancelling always works. The owner can never move names or funds of users.
  */
 contract DotnsMarket is Ownable2Step, ReentrancyGuard {
   //
@@ -80,17 +89,25 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
     uint64 expiry;
     uint256 tokenId;
     address currency;
-    uint16 feeBps; // fee rate fixed at creation
+    uint96 fee; // service fee fixed at creation, paid by the buyer on top of the price
     uint128 price; // what the seller receives
     uint128 held; // offers only: native value held for the deposit refund and the dotNS transfer fee
+  }
+
+  /// One band of the fee schedule: the part of the price up to `upTo` (above the previous band) pays `bps`.
+  struct FeeTier {
+    uint128 upTo;
+    uint16 bps;
   }
 
   //
   // Constants and configuration
   //
 
-  /// Hard ceiling for the service fee: 25 %. Nobody can set a higher fee, not even the owner.
+  /// Hard ceiling for every band of the service fee: 25 %. Nobody can set a higher rate, not even the owner.
   uint256 public constant MAX_FEE_BPS = 2500;
+  /// At most this many bands in the fee schedule.
+  uint256 public constant MAX_FEE_TIERS = 8;
   uint256 private constant BPS = 10000;
 
   /// The dotNS registrar (ERC-721). The only token this market trades.
@@ -101,11 +118,17 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
   IDotnsRegistry public immutable registry;
 
   address public feeRecipient;
-  uint256 public feeBps;
+  FeeTier[] internal _feeTiers;
+  /// Lowest price of a new request, in currency units.
+  uint128 public minPrice;
+  /// When true, no request can be created or accepted. Cancelling still works.
+  bool public paused;
   mapping(address => bool) public currencyAllowed;
 
   mapping(uint256 => Request) internal _requests;
   mapping(address => uint256) public invalidBeforeId;
+  /// The newest listing of a name. Only that listing can be bought.
+  mapping(uint256 => uint256) public latestListing;
   uint256 private _nextRequestId;
 
   //
@@ -120,7 +143,7 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
     address currency,
     uint256 price,
     uint256 expiry,
-    uint256 feeBps,
+    uint256 fee,
     uint256 held
   );
   event RequestAccepted(
@@ -137,19 +160,28 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
   );
   event RequestCancelled(uint256 indexed requestId, uint256 indexed tokenId);
   event RequestsInvalidated(address indexed creator, uint256 indexed invalidatedBefore);
-  event FeeChanged(address recipient, uint256 feeBps);
+  event FeeRecipientChanged(address recipient);
+  event FeeScheduleChanged(FeeTier[] tiers);
+  event MinPriceChanged(uint256 minPrice);
+  event PausedChanged(bool paused);
   event CurrencyAllowed(address indexed currency, bool allowed);
 
   error InvalidPrice();
   error InvalidExpiry();
   error InvalidCurrency();
   error InvalidFee();
+  error InvalidOwner();
   error InvalidRequestId(uint256 requestId);
   error Invalidated();
+  error Superseded(uint256 requestId);
+  error MarketPaused();
   error InvalidTokenApproval(uint256 tokenId, address owner);
   error InvalidCurrencyApproval(address currency, uint256 amount, address owner);
   error InvalidDeposit(uint256 expected, uint256 sent);
   error UnsupportedDeposit(uint256 tokenId);
+  error DepositNotMoved(uint256 tokenId);
+  error TransferNotDone(uint256 tokenId);
+  error InsufficientGas();
   error Soulbound(uint256 tokenId);
   error SelfTrade();
   error RenounceDisabled();
@@ -166,7 +198,8 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
     address registry_,
     address currency_,
     address feeRecipient_,
-    uint256 feeBps_
+    FeeTier[] memory feeTiers_,
+    uint128 minPrice_
   ) {
     _requireInterface(registrar_, 0x80ac58cd); // ERC-721
     if (nameEscrow_.code.length == 0) {
@@ -176,23 +209,40 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
       revert UnsupportedContractInterface(registry_, 0);
     }
     if (owner_ == address(0)) {
-      revert InvalidFee();
+      revert InvalidOwner();
     }
     registrar = IDotnsRegistrar(registrar_);
     nameEscrow = IDotnsNameEscrow(nameEscrow_);
     registry = IDotnsRegistry(registry_);
-    _setFee(feeRecipient_, feeBps_);
+    _setFeeRecipient(feeRecipient_);
+    _setFeeSchedule(feeTiers_);
+    _setMinPrice(minPrice_);
     _setCurrencyAllowed(currency_, true);
     _transferOwnership(owner_);
   }
 
-  /// Set the service fee and its recipient for new requests. Existing requests keep their rate.
-  function setFee(address recipient, uint256 bps) external onlyOwner {
-    _setFee(recipient, bps);
+  /// Set where the service fee goes. Also applies to open requests (their fee amount stays the same).
+  function setFeeRecipient(address recipient) external onlyOwner {
+    _setFeeRecipient(recipient);
+  }
+
+  /// Set the fee schedule for new requests. Open requests keep the fee they were created with.
+  function setFeeSchedule(FeeTier[] calldata tiers) external onlyOwner {
+    _setFeeSchedule(tiers);
+  }
+
+  function setMinPrice(uint128 minPrice_) external onlyOwner {
+    _setMinPrice(minPrice_);
   }
 
   function setCurrencyAllowed(address currency, bool allowed) external onlyOwner {
     _setCurrencyAllowed(currency, allowed);
+  }
+
+  /// Stop or restart new requests and acceptances, for example when dotNS changes its rules.
+  function setPaused(bool paused_) external onlyOwner {
+    paused = paused_;
+    emit PausedChanged(paused_);
   }
 
   /// Disabled: without an owner the fee recipient could never be changed again.
@@ -200,15 +250,45 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
     revert RenounceDisabled();
   }
 
-  function _setFee(address recipient, uint256 bps) internal {
-    // The recipient must always be set: open requests keep their fee rate, so a zero recipient
-    // would block every open request that carries a fee.
-    if (bps > MAX_FEE_BPS || recipient == address(0) || recipient == address(this)) {
+  function _setFeeRecipient(address recipient) internal {
+    // The recipient must always be set: a zero recipient would block every request that carries a fee.
+    if (recipient == address(0) || recipient == address(this)) {
       revert InvalidFee();
     }
     feeRecipient = recipient;
-    feeBps = bps;
-    emit FeeChanged(recipient, bps);
+    emit FeeRecipientChanged(recipient);
+  }
+
+  /// Bands: 1 to MAX_FEE_TIERS, `upTo` strictly rising, the last one open-ended (type(uint128).max),
+  /// every rate at most MAX_FEE_BPS and never higher than the rate of the band before.
+  function _setFeeSchedule(FeeTier[] memory tiers) internal {
+    uint256 len = tiers.length;
+    if (len == 0 || len > MAX_FEE_TIERS || tiers[len - 1].upTo != type(uint128).max) {
+      revert InvalidFee();
+    }
+    delete _feeTiers;
+    for (uint256 i; i < len;) {
+      FeeTier memory t = tiers[i];
+      if (t.bps > MAX_FEE_BPS || t.upTo == 0) {
+        revert InvalidFee();
+      }
+      if (i > 0 && (t.upTo <= tiers[i - 1].upTo || t.bps > tiers[i - 1].bps)) {
+        revert InvalidFee();
+      }
+      _feeTiers.push(t);
+      unchecked {
+        ++i;
+      }
+    }
+    emit FeeScheduleChanged(tiers);
+  }
+
+  function _setMinPrice(uint128 minPrice_) internal {
+    if (minPrice_ == 0) {
+      revert InvalidPrice();
+    }
+    minPrice = minPrice_;
+    emit MinPriceChanged(minPrice_);
   }
 
   function _setCurrencyAllowed(address currency, bool allowed) internal {
@@ -225,12 +305,16 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
 
   /**
    * Create a listing (sell your name) or an offer (bid on a name).
-   * Listing: approve the market for the name first; send no native value.
-   * Offer: approve the market for `price + fee` of the currency, and send `nativeDueFor(tokenId, you)`
-   * as native value (deposit refund + dotNS transfer fee). That value comes back on cancel.
+   * Listing: approve the market for this name first (per-name approval); send no native value.
+   * A new listing replaces your older listings of the same name.
+   * Offer: approve the market for `price + feeFor(price)` of the currency, and send
+   * `nativeDueFor(tokenId, you)` as native value (deposit refund + dotNS transfer fee). That value comes back on cancel.
    */
   function createRequest(RequestParams calldata params) external payable nonReentrant returns (uint256 requestId) {
-    if (params.price == 0) {
+    if (paused) {
+      revert MarketPaused();
+    }
+    if (params.price < minPrice) {
       revert InvalidPrice();
     }
     // solhint-disable-next-line not-rely-on-time
@@ -244,15 +328,17 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
       revert Soulbound(params.tokenId);
     }
 
-    uint256 rate = feeBps;
+    uint256 fee = feeFor(params.price);
     uint256 held;
+    requestId = _nextRequestId;
     if (params.isListing) {
       if (msg.value != 0) {
         revert InvalidDeposit(0, msg.value);
       }
-      if (!_hasApprovedToken(params.tokenId, msg.sender)) {
+      if (!_hasListingApproval(params.tokenId, msg.sender)) {
         revert InvalidTokenApproval(params.tokenId, msg.sender);
       }
+      latestListing[params.tokenId] = requestId;
     } else {
       address owner_ = _ownerOf(params.tokenId);
       if (owner_ == address(0)) {
@@ -265,27 +351,26 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
       if (msg.value != held) {
         revert InvalidDeposit(held, msg.value);
       }
-      uint256 total = uint256(params.price) + feeOf(params.price, rate);
+      uint256 total = uint256(params.price) + fee;
       if (!_hasApprovedCurrency(params.currency, total, msg.sender)) {
         revert InvalidCurrencyApproval(params.currency, total, msg.sender);
       }
     }
 
-    requestId = _nextRequestId;
-    _nextRequestId++;
+    _nextRequestId = requestId + 1;
     _requests[requestId] = Request({
       creator: msg.sender,
       isListing: params.isListing,
       expiry: params.expiry,
       tokenId: params.tokenId,
       currency: params.currency,
-      feeBps: uint16(rate),
+      fee: SafeCast.toUint96(fee),
       price: params.price,
-      held: uint128(held)
+      held: SafeCast.toUint128(held)
     });
 
     emit RequestCreated(
-      requestId, msg.sender, params.tokenId, params.isListing, params.currency, params.price, params.expiry, rate, held
+      requestId, msg.sender, params.tokenId, params.isListing, params.currency, params.price, params.expiry, fee, held
     );
   }
 
@@ -295,6 +380,9 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
    * Offer: the caller sells. Approve the market for the name; send no native value.
    */
   function acceptRequest(uint256 requestId) external payable nonReentrant {
+    if (paused) {
+      revert MarketPaused();
+    }
     Request memory request = _requests[requestId];
     if (request.creator == address(0)) {
       // Request cancelled, completed or never existed
@@ -313,6 +401,9 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
     address buyer;
     address seller;
     if (request.isListing) {
+      if (latestListing[request.tokenId] != requestId) {
+        revert Superseded(requestId);
+      }
       buyer = msg.sender;
       seller = request.creator;
     } else {
@@ -340,10 +431,9 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
     delete _requests[requestId];
 
     // Token part: the seller receives the full price, the buyer pays the fee on top.
-    uint256 fee = feeOf(request.price, request.feeBps);
     TransferHelper.safeTransferFrom(request.currency, buyer, seller, request.price);
-    if (fee > 0) {
-      TransferHelper.safeTransferFrom(request.currency, buyer, feeRecipient, fee);
+    if (request.fee > 0) {
+      TransferHelper.safeTransferFrom(request.currency, buyer, feeRecipient, request.fee);
     }
     // Native part: the deposit refund goes to the seller.
     if (deposit > 0) {
@@ -353,16 +443,26 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
     bool cleared = _tryClear(request.tokenId);
     // Name to the buyer; dotNS takes its transfer fee (if any) from the value sent along.
     registrar.safeTransferFrom{value: transferFee}(seller, buyer, request.tokenId);
+    // Check what the buyer paid for: the name, and the deposit that moved with it.
+    if (_ownerOf(request.tokenId) != buyer) {
+      revert TransferNotDone(request.tokenId);
+    }
+    if (deposit > 0) {
+      IDotnsNameEscrow.ReleasePosition memory p = nameEscrow.getReleasePosition(request.tokenId);
+      if (p.recipient != buyer || p.amount < deposit || p.released || p.claimed) {
+        revert DepositNotMoved(request.tokenId);
+      }
+    }
     if (refund > 0) {
       TransferHelper.safeTransferETH(buyer, refund);
     }
 
     emit RequestAccepted(
-      requestId, msg.sender, request.tokenId, buyer, seller, request.price, fee, deposit, transferFee, cleared
+      requestId, msg.sender, request.tokenId, buyer, seller, request.price, request.fee, deposit, transferFee, cleared
     );
   }
 
-  /// Cancel your own request. An offer's held native value goes back to you.
+  /// Cancel your own request. An offer's held native value goes back to you. Works also while paused.
   function cancelRequest(uint256 requestId) external nonReentrant {
     _cancelRequest(requestId);
   }
@@ -418,23 +518,27 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
     }
   }
 
+  function getFeeSchedule() external view returns (FeeTier[] memory) {
+    return _feeTiers;
+  }
+
   /// A request is valid when someone other than its creator can accept it right now.
   function isRequestValid(uint256 requestId) public view returns (bool valid, Request memory request) {
     request = _requests[requestId];
     if (
-      request.creator == address(0) || requestId < invalidBeforeId[request.creator] || _isExpired(request)
+      paused || request.creator == address(0) || requestId < invalidBeforeId[request.creator] || _isExpired(request)
         || _isSoulbound(request.tokenId)
     ) {
       return (false, request);
     }
     if (request.isListing) {
-      valid = _hasApprovedToken(request.tokenId, request.creator);
+      (bool ok,) = _nativeDue(request.tokenId, address(0));
+      valid = ok && latestListing[request.tokenId] == requestId && _hasListingApproval(request.tokenId, request.creator);
     } else {
       address owner_ = _ownerOf(request.tokenId);
-      valid = owner_ != address(0) && owner_ != request.creator
-        && _hasApprovedCurrency(
-          request.currency, uint256(request.price) + feeOf(request.price, request.feeBps), request.creator
-        ) && _heldCovers(request.tokenId, request.creator, request.held);
+      (bool ok, uint256 due) = _nativeDue(request.tokenId, request.creator);
+      valid = ok && request.held >= due && owner_ != address(0) && owner_ != request.creator
+        && _hasApprovedCurrency(request.currency, uint256(request.price) + request.fee, request.creator);
     }
   }
 
@@ -454,9 +558,21 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
     }
   }
 
-  /// Service fee for a price at a rate (rounded down). The buyer pays it on top of the price.
-  function feeOf(uint256 price, uint256 bps) public pure returns (uint256) {
-    return price * bps / BPS;
+  /// Service fee for a new request at `price`, under the current schedule (rounded down). Paid by the buyer on top.
+  function feeFor(uint256 price) public view returns (uint256) {
+    uint256 sum;
+    uint256 lower;
+    uint256 len = _feeTiers.length;
+    for (uint256 i; i < len && price > lower;) {
+      FeeTier memory t = _feeTiers[i];
+      uint256 upper = price < t.upTo ? price : t.upTo;
+      sum += (upper - lower) * t.bps;
+      lower = t.upTo;
+      unchecked {
+        ++i;
+      }
+    }
+    return sum / BPS;
   }
 
   /**
@@ -502,11 +618,11 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
     return request.expiry <= block.timestamp;
   }
 
-  function _heldCovers(uint256 tokenId, address buyer, uint256 held) internal view returns (bool) {
-    try this.nativeDueFor(tokenId, buyer) returns (uint256 due) {
-      return held >= due;
+  function _nativeDue(uint256 tokenId, address buyer) internal view returns (bool ok, uint256 due) {
+    try this.nativeDueFor(tokenId, buyer) returns (uint256 d) {
+      return (true, d);
     } catch {
-      return false;
+      return (false, 0);
     }
   }
 
@@ -516,10 +632,17 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
     } catch {} // solhint-disable-line no-empty-blocks
   }
 
+  /// Try to clear the records. A failure is accepted only when it was not caused by running out of gas:
+  /// otherwise a seller could pick a gas limit that makes the clear fail while the sale goes through.
   function _tryClear(uint256 tokenId) internal returns (bool cleared) {
+    uint256 before = gasleft();
     try registry.clear(bytes32(tokenId)) {
       cleared = true;
-    } catch {} // solhint-disable-line no-empty-blocks
+    } catch {
+      if (gasleft() < before / 32) {
+        revert InsufficientGas();
+      }
+    }
   }
 
   function _ownerOf(uint256 tokenId) internal view returns (address owner_) {
@@ -532,17 +655,18 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
     return IERC20(currency).balanceOf(who) >= amount && IERC20(currency).allowance(who, address(this)) >= amount;
   }
 
-  /// The name is owned by `who` and the market may move it (per-name approval or operator approval).
-  function _hasApprovedToken(uint256 tokenId, address who) internal view returns (bool) {
+  /// A listing needs the per-name approval: dotNS clears it on every transfer, so a listing dies with
+  /// the ownership it was made under. (An operator approval would survive and revive old listings.)
+  function _hasListingApproval(uint256 tokenId, address who) internal view returns (bool) {
     address owner_ = _ownerOf(tokenId);
     if (owner_ == address(0) || owner_ != who) {
       return false;
     }
-    address operator;
     try registrar.getApproved(tokenId) returns (address o) {
-      operator = o;
-    } catch {} // solhint-disable-line no-empty-blocks
-    return operator == address(this) || registrar.isApprovedForAll(who, address(this));
+      return o == address(this);
+    } catch {
+      return false;
+    }
   }
 
   function _requireInterface(address contractAddress, bytes4 interfaceId) internal view {
