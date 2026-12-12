@@ -4,10 +4,10 @@
 It is derived from `contracts/SequenceMarket.sol` (upstream commit `26ed8e0`, Apache-2.0,
 audited by Quantstamp in 2023-12 and 2024-07). Upstream files are left untouched.
 
-Status: **v2, test version on Paseo only. Not audited by an independent human auditor. Do not use with real funds.**
-Internal review: `audits/vrci/audit-2-dotnsmarket-v2.md` (written by the builder, so not independent).
+Status: **v3, test version on Paseo only. Not audited by an independent human auditor. Do not use with real funds.**
+Internal review: `audits/vrci/audit-3-dotnsmarket-v3.md`, earlier `audit-2-dotnsmarket-v2.md` (written by the builder, so not independent).
 
-## Cost rule (v2)
+## Cost rule (v3)
 
 **The buyer pays every cost; the seller receives exactly the price.** The same rule applies to listings and offers.
 
@@ -16,15 +16,31 @@ Internal review: `audits/vrci/audit-2-dotnsmarket-v2.md` (written by the builder
 | USDC | 120 (price + 20 % fee on top) | 100 | 20 |
 | Native (PAS/DOT) | 10 (escrow deposit refund) + dotNS transfer fee, if any | 10 (deposit refund) | – |
 
+**Tiered fee (v3).** The fee is marginal, like income tax brackets: each band of the price pays its own rate,
+and a later band never has a higher rate. Owner-settable within hard limits: at most 25 % per band
+(`MAX_FEE_BPS`), at most 8 bands (`MAX_FEE_TIERS`), `upTo` strictly rising, the last band open-ended.
+The fee amount is computed at creation and stored in the request (`Request.fee`, `uint96`); a schedule
+change never touches an open request. Schedule on Paseo:
+
+| Part of the price (USDC) | Rate |
+|---|---|
+| 0 – 10,000 | 20 % |
+| 10,000 – 100,000 | 10 % |
+| 100,000 – 1,000,000 | 5 % |
+| 1,000,000 – 10,000,000 | 2.5 % |
+| above 10,000,000 | 1 % |
+
+Effective: 1k → 20 %, 100k → 11 %, 1M → 5.6 %, 10M → 2.81 %, 50M → 1.36 %.
+
 ## Why these changes
 
 | # | Upstream behaviour | DotnsMarket | Reason |
 |---|---|---|---|
 | 1 | UUPS upgradeable proxy | Plain contract (`Ownable2Step`, `ReentrancyGuard`), no upgrade path | Users approve names and USDC to the market. An owner (or a stolen owner key) must not be able to replace the code. A new version means a new contract. |
 | 2 | Any ERC-721 / ERC-1155, partial fills | Only the dotNS registrar (immutable), ERC-721, quantity 1 | Smaller attack surface. |
-| 3 | Royalty via ERC-2981 or `setRoyaltyInfo` up to 100 % | No royalties. One service fee `feeBps` to `feeRecipient`, hard ceiling `MAX_FEE_BPS = 2500` (25 %) | The dotNS registrar has no ERC-2981 and is upgradeable; a royalty added there would silently change payouts. A ceiling limits owner power. |
+| 3 | Royalty via ERC-2981 or `setRoyaltyInfo` up to 100 % | No royalties. One service fee to `feeRecipient` (v3: tiered schedule), hard ceiling `MAX_FEE_BPS = 2500` (25 %) per band | The dotNS registrar has no ERC-2981 and is upgradeable; a royalty added there would silently change payouts. A ceiling limits owner power. |
 | 4 | `additionalFees` chosen by the acceptor | Removed. **v2: the buyer pays the fee on top of the price, in both directions** (v1 took it out of the price) | One clear rule; the seller always receives the full price. |
-| 5 | Fee read at acceptance | Fee rate stored in each request at creation (`Request.feeBps`) | Changing the fee never changes an open listing or offer. |
+| 5 | Fee read at acceptance | Fee amount stored in each request at creation (`Request.fee`, v3; v2 stored `feeBps`) | Changing the fee never changes an open listing or offer. |
 | 6 | Any currency | Owner-managed allow-list of ERC-20 currencies (USDC on deploy); native currency not accepted as payment | Stops offers in worthless look-alike tokens. |
 | 7 | (none) | **Native part paid by the buyer:** the dotNS escrow deposit (moves with the name, refunded to the seller) plus the dotNS transfer fee, if any (`quoteTransferFee`, sent along with the transfer). Listing: buyer sends `nativeDueFor` as `msg.value` on accept. Offer: bidder sends it on create; the market holds it (`Request.held`), pays it out on accept (surplus back to the bidder) or back on cancel. | Otherwise every sale silently moves 10 PAS/DOT of refundable value from seller to buyer, and transfers with a dotNS fee would revert. |
 | 8 | `recipient` parameter on accept | Removed: the name goes to the buyer, the currency to the seller | Fewer ways to send things to the wrong place. |
@@ -33,6 +49,13 @@ Internal review: `audits/vrci/audit-2-dotnsmarket-v2.md` (written by the builder
 | 11 | (v2) | Soulbound names refused (`isSoulbound`, try/catch) | Such names cannot be transferred. |
 | 12 | (v2) | `registry.clear(node)` attempted before the transfer (dotNS 2.0+; skipped on 1.1.0) | Hand the name over without the seller's records and subnames. |
 | 13 | (v2) | Fee recipient can never be zero or the market; `renounceOwnership` disabled; self-trade refused | A zero recipient would block every open request with a fee; losing the owner would freeze the fee recipient. |
+| 14 | (v3) | Tiered service fee `setFeeSchedule(FeeTier[])`, `getFeeSchedule()`, `feeFor(price)` | Lower fee share on expensive names, within hard limits. |
+| 15 | (v3) | Post-checks after the transfer: buyer is owner (`TransferNotDone`), escrow position belongs to the buyer and is not released (`DepositNotMoved`) | The buyer never pays a deposit that did not move with the name (DM2-03). |
+| 16 | (v3) | `_tryClear` reverts with `InsufficientGas` when `clear` failed and less than 1/32 of the gas is left | A seller can no longer skip the clear by picking a gas limit (DM2-02). |
+| 17 | (v3) | `setPaused`: blocks create and accept; cancel always works | Emergency stop, e.g. when dotNS changes its rules. |
+| 18 | (v3) | `minPrice` (now 1 USDC, never 0) | Same rule as the app for direct calls (DM2-09). |
+| 19 | (v3) | Listings need the per-name approval; `latestListing` makes only the newest listing of a name buyable (`Superseded`) | Old listings can no longer come back (DM2-05). |
+| 20 | (v3) | `SafeCast` for stored amounts; `isRequestValid` checks the deposit for listings too; own error `InvalidOwner` | DM2-I4, I6, I7. |
 
 Kept from upstream: `nonReentrant` on every state-changing entry that moves value, state deleted before any
 transfer, all-or-nothing settlement, only the creator can cancel, `invalidateRequests()`,
@@ -44,24 +67,25 @@ transfer, all-or-nothing settlement, only the creator can cancel, `invalidateReq
   (1 planck = 1e8 wei); the USDC precompile (asset 1337, 6 decimals) is the payment currency.
 - Storage deposits (pallet-revive) are charged to the caller that creates storage and refunded to the
   caller that frees it (about 0.10 PAS to the acceptor).
-- Untested on Paseo: transfer fee > 0, soulbound names, `registry.clear` (dotNS 1.1.0 lacks it).
-- `_tryClear` can be made to fail by gas limit choice (63/64 rule); see DM2-02 in the review.
-- The deposit-follows-the-name assumption is not checked after the transfer; see DM2-03.
-- `setApprovalForAll` keeps old listings alive if a name comes back; the app only uses per-name `approve`.
+- Untested on the real dotNS (dotNS 1.1.0 on Paseo lacks `clear`; test accounts pay no transfer fee), but tested with mocks (`contracts/vrci/mocks/DotnsMocks.sol`): transfer fee, soulbound, `clear`, gas trick, deposit not moving.
+- The gas check in `_tryClear` relies on the 63/64 rule; please confirm it holds in pallet-revive (DM3-05).
+- The owner can change the fee schedule (within the limits) and pause; open requests keep their fee, cancel always works (DM3-01, DM3-02).
 
 ## Paseo test deployments
 
 | Version | Address | Block | Rule |
 |---|---|---|---|
-| v2 (current) | `0x13ac2824bb22db08abb253226f6ddece4d6aadf2` | 4342314 | buyer pays price + fee + deposit (+ transfer fee) |
+| v3 (current) | `0xab0bf1a419c1224395e184e62f13b12895bd02d7` | 4343247 | as v2, tiered fee, post-checks, pause, min price |
+| v2 (old) | `0x13ac2824bb22db08abb253226f6ddece4d6aadf2` | 4342314 | buyer pays price + 20 % fee + deposit (+ transfer fee) |
 | v1 (retired) | `0x4e940b0d99b0e077ce3926b7da872813cfd8970d` | 4338783 | fee out of the price; source kept as `DotnsMarket.v1.sol` |
 
-Constructor v2: owner = dev account //Alice, registrar `0x4f06e818ba3d987704fd91cf3d868e4b019106ab`,
+Constructor v3: owner = dev account //Alice, registrar `0x4f06e818ba3d987704fd91cf3d868e4b019106ab`,
 name escrow `0x4881afb78e7c908cae818168b926229d93376520`, registry `0xf34054fd76bbf85f216cf9908226d5f0a72e50ca`,
-USDC `0x0000053900000000000000000000000001200000`, fee 2000 bps (20 %) to dev account //Charlie
-(placeholder for the VRCI address). Compiler: solc 0.8.19, via-IR, optimizer 200 runs, EVM version paris.
-8785 bytes runtime code; deployed code verified equal to this source (only the immutables differ).
+USDC `0x0000053900000000000000000000000001200000`, the fee schedule above to dev account //Charlie
+(placeholder for the VRCI address), min price 1 USDC. Compiler: solc 0.8.19, via-IR, optimizer 200 runs,
+EVM version paris. 11096 bytes runtime code; deployed code verified equal to this source (only the immutables differ).
 
 ## Test results
 
-See `test/vrci/vrci2-results.txt` (42 contract tests) and `test/vrci/app-e2e2-results.txt` (16 app tests). All pass.
+v3: `test/vrci/vrci3-results.txt` (62 contract tests: 24 settings, 17 on the real dotNS, 21 with mocks) and
+`test/vrci/app-e2e3-results.txt` (20 app tests). All pass. v2 results are kept for reference.
