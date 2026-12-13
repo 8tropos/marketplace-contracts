@@ -58,6 +58,11 @@ interface IDotnsNameEscrow {
  *     (dotNS rebinds the escrow position on every transfer; checked after the transfer);
  *   - the dotNS transfer fee, when dotNS charges one for this transfer (dotNS 1.1.0, cross-tier).
  * - Everything happens in one transaction, or not at all.
+ * - v4: the creator signs the highest service fee they accept (`maxFee`). If the owner raises the
+ *   schedule before the request lands, the request fails instead of costing more. Together with the
+ *   fixed price this caps everything a buyer can ever pay in the currency for that request.
+ * - v4: a request in a currency that the owner no longer allows can not be accepted any more
+ *   (it can still be cancelled, and the held native value still goes back).
  *
  * For an offer the market holds the native part until the offer is accepted (then it goes to the
  * seller and to dotNS, any surplus back to the bidder) or cancelled (then all of it goes back to the
@@ -81,6 +86,7 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
     uint64 expiry; // unix time (seconds) after which the request can no longer be accepted
     address currency; // ERC-20 currency, must be allowed by the owner
     uint128 price; // amount the seller receives, in currency units; the buyer pays the fee on top
+    uint96 maxFee; // highest service fee the creator accepts (v4); the call fails when the schedule gives more
   }
 
   struct Request {
@@ -170,6 +176,7 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
   error InvalidExpiry();
   error InvalidCurrency();
   error InvalidFee();
+  error FeeTooHigh(uint256 fee, uint256 maxFee);
   error InvalidOwner();
   error InvalidRequestId(uint256 requestId);
   error Invalidated();
@@ -235,6 +242,7 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
     _setMinPrice(minPrice_);
   }
 
+  /// Allow or stop a currency. Stopping it also stops acceptance of open requests in it (v4); cancelling keeps working.
   function setCurrencyAllowed(address currency, bool allowed) external onlyOwner {
     _setCurrencyAllowed(currency, allowed);
   }
@@ -307,6 +315,7 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
    * Create a listing (sell your name) or an offer (bid on a name).
    * Listing: approve the market for this name first (per-name approval); send no native value.
    * A new listing replaces your older listings of the same name.
+   * Set `maxFee` to the fee you accept (normally `feeFor(price)` as you read it just before signing).
    * Offer: approve the market for `price + feeFor(price)` of the currency, and send
    * `nativeDueFor(tokenId, you)` as native value (deposit refund + dotNS transfer fee). That value comes back on cancel.
    */
@@ -329,6 +338,9 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
     }
 
     uint256 fee = feeFor(params.price);
+    if (fee > params.maxFee) {
+      revert FeeTooHigh(fee, params.maxFee);
+    }
     uint256 held;
     requestId = _nextRequestId;
     if (params.isListing) {
@@ -393,6 +405,9 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
     }
     if (_isExpired(request)) {
       revert InvalidExpiry();
+    }
+    if (!currencyAllowed[request.currency]) {
+      revert InvalidCurrency();
     }
     if (request.creator == msg.sender) {
       revert SelfTrade();
@@ -527,7 +542,7 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
     request = _requests[requestId];
     if (
       paused || request.creator == address(0) || requestId < invalidBeforeId[request.creator] || _isExpired(request)
-        || _isSoulbound(request.tokenId)
+        || !currencyAllowed[request.currency] || _isSoulbound(request.tokenId)
     ) {
       return (false, request);
     }

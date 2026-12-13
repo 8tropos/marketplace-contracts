@@ -4,8 +4,8 @@
 It is derived from `contracts/SequenceMarket.sol` (upstream commit `26ed8e0`, Apache-2.0,
 audited by Quantstamp in 2023-12 and 2024-07). Upstream files are left untouched.
 
-Status: **v3, test version on Paseo only. Not audited by an independent human auditor. Do not use with real funds.**
-Internal review: `audits/vrci/audit-3-dotnsmarket-v3.md`, earlier `audit-2-dotnsmarket-v2.md` (written by the builder, so not independent).
+Status: **v4, test version on Paseo only. Not audited by an independent human auditor. Do not use with real funds.**
+Internal review: `audits/vrci/audit-3-dotnsmarket-v3.md` (v4 changes: see "v4" below), earlier `audit-2-dotnsmarket-v2.md` (written by the builder, so not independent).
 
 ## Cost rule (v3)
 
@@ -56,6 +56,8 @@ Effective: 1k → 20 %, 100k → 11 %, 1M → 5.6 %, 10M → 2.81 %, 50M → 1.3
 | 18 | (v3) | `minPrice` (now 1 USDC, never 0) | Same rule as the app for direct calls (DM2-09). |
 | 19 | (v3) | Listings need the per-name approval; `latestListing` makes only the newest listing of a name buyable (`Superseded`) | Old listings can no longer come back (DM2-05). |
 | 20 | (v3) | `SafeCast` for stored amounts; `isRequestValid` checks the deposit for listings too; own error `InvalidOwner` | DM2-I4, I6, I7. |
+| 21 | (v4) | `RequestParams.maxFee` (`uint96`): the creator signs the highest fee they accept; `createRequest` reverts with `FeeTooHigh(fee, maxFee)` when `feeFor(price)` is higher | The owner could raise the schedule between the moment a user saw the fee and the moment the transaction lands. Now the signed fee is a hard limit. |
+| 22 | (v4) | `acceptRequest` reverts with `InvalidCurrency` when the request's currency is no longer allowed; `isRequestValid` returns false for it; `cancelRequest` keeps working | Removing a currency from the allow-list (e.g. a broken or depegged token) must also stop open requests in it, not only new ones. |
 
 Kept from upstream: `nonReentrant` on every state-changing entry that moves value, state deleted before any
 transfer, all-or-nothing settlement, only the creator can cancel, `invalidateRequests()`,
@@ -70,6 +72,10 @@ transfer, all-or-nothing settlement, only the creator can cancel, `invalidateReq
 - Untested on the real dotNS (dotNS 1.1.0 on Paseo lacks `clear`; test accounts pay no transfer fee), but tested with mocks (`contracts/vrci/mocks/DotnsMocks.sol`): transfer fee, soulbound, `clear`, gas trick, deposit not moving.
 - The gas check in `_tryClear` relies on the 63/64 rule; please confirm it holds in pallet-revive (DM3-05).
 - The owner can change the fee schedule (within the limits) and pause; open requests keep their fee, cancel always works (DM3-01, DM3-02).
+- (v4) `maxFee` only limits the USDC service fee. The native part (deposit refund + dotNS transfer fee) is not covered
+  by it: a listing buyer sends exactly `nativeDueFor` as `msg.value` (wrong value reverts); a bidder's held value is
+  checked again at acceptance. Please review whether that is enough, or whether a separate native limit is needed.
+- (v4) Owner on Paseo is a single address. For a public version a multi-signature owner is still to be decided.
 - **Buyer's address (app side, DM2-01).** The contract itself does not touch name records on dotNS 1.1.0. The app puts the
   record changes in the same `Utility.batch_all` as the sale, so they succeed or fail together:
   buy = `approve` → `acceptRequest` → (`setResolver` to DotnsResolver if the seller chose another resolver) →
@@ -79,21 +85,44 @@ transfer, all-or-nothing settlement, only the creator can cancel, `invalidateReq
   dotNS 2.0 note: `clear` inside `acceptRequest` would also wipe a record the seller set for the bidder; the name then
   follows its owner (the buyer). Tested: `test/vrci/app-e2e4-results.txt` (incl. rollback proof).
 
+## v4 (13 Dec 2026)
+
+Two changes, both on the request of the AI audits of v3 and the internal review, no change to the cost rule or the fee schedule:
+
+1. **Signed fee limit (`maxFee`).** The app puts the fee it showed in the request. If the owner raised the schedule
+   in between, the listing or offer fails and nothing is paid (the app explains this in plain words).
+2. **Currency check at acceptance.** A currency taken off the allow-list can no longer be used to settle open
+   requests; creators can still cancel (offers get their held native value back).
+
+A new contract means a new address: listings and offers on v3 stay there. The app only offers "withdraw" for v3
+(one signature: cancel the requests, remove the name approval for the old market, set the USDC allowance to 0).
+11264 bytes runtime code (v3: 11096).
+
 ## Paseo test deployments
 
 | Version | Address | Block | Rule |
 |---|---|---|---|
-| v3 (current) | `0xab0bf1a419c1224395e184e62f13b12895bd02d7` | 4343247 | as v2, tiered fee, post-checks, pause, min price |
+| v4 (current, app) | `0x18b7116d0c15c1fffe55469bc163a304f702e044` | 4382814 | as v3, signed `maxFee`, currency check at accept; owner = VRCI Contracts address, fee to VRCI Fees address |
+| v4 (test, real dotNS) | `0xd3fe65b6ef766cd146fc2ddbae274365c7d45215` | 4382683 | owner //Alice, fee to //Charlie: contract tests only |
+| v4 (test, mocks) | `0x152d49c74fbd149aa93e52078f0330a6a8b51735` | 4382684 | as above, on the v3 test mocks |
+| v3 (old, withdraw only) | `0xab0bf1a419c1224395e184e62f13b12895bd02d7` | 4343247 | as v2, tiered fee, post-checks, pause, min price |
 | v2 (old) | `0x13ac2824bb22db08abb253226f6ddece4d6aadf2` | 4342314 | buyer pays price + 20 % fee + deposit (+ transfer fee) |
 | v1 (retired) | `0x4e940b0d99b0e077ce3926b7da872813cfd8970d` | 4338783 | fee out of the price; source kept as `DotnsMarket.v1.sol` |
 
-Constructor v3: owner = dev account //Alice, registrar `0x4f06e818ba3d987704fd91cf3d868e4b019106ab`,
+Constructor v4 (app): owner = VRCI Contracts address `0x3c303e9275B88e1BaD58dE75804772BaB565d00F`, fee to VRCI Fees
+address `0x39d2e724D3CD75C5034e1894ffd678b97CdfBDF1`, the rest as v3 below. The deploy was paid by dev account //Alice.
+
+Constructor v3: owner = dev account //Alice (later moved to the VRCI Contracts address with `Ownable2Step`), registrar `0x4f06e818ba3d987704fd91cf3d868e4b019106ab`,
 name escrow `0x4881afb78e7c908cae818168b926229d93376520`, registry `0xf34054fd76bbf85f216cf9908226d5f0a72e50ca`,
 USDC `0x0000053900000000000000000000000001200000`, the fee schedule above to dev account //Charlie
 (placeholder for the VRCI address), min price 1 USDC. Compiler: solc 0.8.19, via-IR, optimizer 200 runs,
 EVM version paris. 11096 bytes runtime code; deployed code verified equal to this source (only the immutables differ).
 
 ## Test results
+
+v4: `test/vrci/vrci4-results.txt` (62 contract tests: 24 settings, 17 on the real dotNS incl. `maxFee` and the
+currency check, 21 with mocks) and `test/vrci/app-e2e-v4-results.txt` (app against the v4 app instance, incl. the
+v3 withdraw). All pass.
 
 v3: `test/vrci/vrci3-results.txt` (62 contract tests: 24 settings, 17 on the real dotNS, 21 with mocks) and
 `test/vrci/app-e2e3-results.txt` (20 app tests). All pass. v2 results are kept for reference.

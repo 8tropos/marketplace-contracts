@@ -1,0 +1,26 @@
+     market v4 0x18b7116d0c15c1fffe55469bc163a304f702e044, legacy ["0xab0bf1a419c1224395e184e62f13b12895bd02d7"], vrcifee-hssjdv owned by Alice
+     Alice on v3: #8 offer vrcitest-lzcxxc holds 100000000000
+PASS O1 the app finds Alice's open requests on the older marketplace (1)
+PASS O2 Alice withdraws everything from v3 (final in block 4382877) 
+PASS O2 Alice withdraws everything from v3: app after-checks 2/2 ok: Withdrawn from the older marketplace; Spending limit is 0
+     old-market review: [["Older marketplace","0xab0bf1a419c1224395e184e62f13b12895bd02d7"],["Withdraw","offer of vrcitest-lzcxxc.paseo"],["You get back","10 PAS"],["Spending limit","set to 0 for the older marketplace"]]
+PASS O3 Alice's PAS +10.0898230316 (held 10, minus the network fee)
+PASS O4 nothing of Alice is left on v3
+PASS O5 Bob still has listing #7 (vrcitest-xbxkyx) on v3: the withdraw batch for Bob prepares without error (review: "sale of vrcitest-xbxkyx.paseo"; not sent). [label corrected after the run]
+PASS V1 Alice lists vrcifee-hssjdv for 1.00 USDC on v4 (final in block 4382893) 
+PASS V1 Alice lists vrcifee-hssjdv for 1.00 USDC on v4: app after-checks 3/3 ok: Listing #0 is on the marketplace; Listing is valid; Service fee as shown
+     listing review: [["Name","vrcifee-hssjdv.paseo"],["You receive","1.00 USDC"],["Buyer pays","1.20 USDC (incl. service fee 0.20 USDC)"],["Until","16/12/2026, 22:42:47"],["Permission","marketplace 0x18B7116D0C15c1FffE55469Bc163a304f702E044 may transfer this one name when it sells"]]
+PASS V1b listing #0 visible, fee 0.200000 (expect 0.2)
+PASS V2 Bob buys it (final in block 4382908) 
+PASS V2 Bob buys it: app after-checks 4/4 ok: Name belongs to the buyer; Name points to the buyer; Old sale note removed; Spending limit still covers your open offers
+PASS V2b name→Bob, Alice +1.000000, Fees (Koen) +0.200000, Bob −1.200000
+PASS V3 Alice offers 1.00 USDC on vrcifee-hssjdv (now Bob's) (final in block 4382924) 
+PASS V3 Alice offers 1.00 USDC on vrcifee-hssjdv (now Bob's): app after-checks 4/4 ok: Offer #1 is on the marketplace; Service fee as shown; Locked amount as shown; Spending limit covers your open offers
+     offer review: [["Name","vrcifee-hssjdv.paseo"],["Your offer · to the owner","1.00 USDC"],["Service fee","0.20 USDC"],["You pay if accepted","1.20 USDC"],["Locked now · name deposit","10 PAS"],["Locked now · total","10 PAS (back if you withdraw; the split may change by the time the offer is accepted)"],["Spending limit for","marketplace 0x18B7116D0C15c1FffE55469Bc163a304f702E044"],["Limit now","0.00 USDC"],["Limit set to","1.20 USDC"],["Taken now","0.00 USDC"],["Can be taken later","1.20 USDC (your open offers, only when accepted)"]]
+PASS V3b offer #1 in Bob's inbox, fee 0.200000
+PASS V4 Bob accepts Alice's offer (final in block 4382938) 
+PASS V4 Bob accepts Alice's offer: app after-checks 3/3 ok: Name belongs to the buyer; Name points to the buyer; Old sale note removed
+PASS V4b name back with Alice, Fees +0.200000
+PASS V5 spending limits left: Alice 0.000000, Bob 0.000000 (expect 0)
+     duration 151 s
+19 PASS, 0 FAIL
