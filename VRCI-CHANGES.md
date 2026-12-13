@@ -20,7 +20,7 @@ Internal review: `audits/vrci/audit-3-dotnsmarket-v3.md`, earlier `audit-2-dotns
 and a later band never has a higher rate. Owner-settable within hard limits: at most 25 % per band
 (`MAX_FEE_BPS`), at most 8 bands (`MAX_FEE_TIERS`), `upTo` strictly rising, the last band open-ended.
 The fee amount is computed at creation and stored in the request (`Request.fee`, `uint96`); a schedule
-change never touches an open request. Schedule on Paseo:
+change never touches an open request. Schedule on Paseo (confirmed by VRCI on 13 Dec 2026):
 
 | Part of the price (USDC) | Rate |
 |---|---|
@@ -70,6 +70,14 @@ transfer, all-or-nothing settlement, only the creator can cancel, `invalidateReq
 - Untested on the real dotNS (dotNS 1.1.0 on Paseo lacks `clear`; test accounts pay no transfer fee), but tested with mocks (`contracts/vrci/mocks/DotnsMocks.sol`): transfer fee, soulbound, `clear`, gas trick, deposit not moving.
 - The gas check in `_tryClear` relies on the 63/64 rule; please confirm it holds in pallet-revive (DM3-05).
 - The owner can change the fee schedule (within the limits) and pause; open requests keep their fee, cancel always works (DM3-01, DM3-02).
+- **Buyer's address (app side, DM2-01).** The contract itself does not touch name records on dotNS 1.1.0. The app puts the
+  record changes in the same `Utility.batch_all` as the sale, so they succeed or fail together:
+  buy = `approve` → `acceptRequest` → (`setResolver` to DotnsResolver if the seller chose another resolver) →
+  `setAddress(node, buyer)` → optional `claimReverseRecord(label)`; accepting an offer = `setAddress(node, bidder)` →
+  `approve` → `acceptRequest`. Names that use the reverse resolver (the default) follow their owner and need no extra call.
+  Routing the name through the market was rejected: dotNS `PopRules.transferFloor` would charge the transfer fee twice.
+  dotNS 2.0 note: `clear` inside `acceptRequest` would also wipe a record the seller set for the bidder; the name then
+  follows its owner (the buyer). Tested: `test/vrci/app-e2e4-results.txt` (incl. rollback proof).
 
 ## Paseo test deployments
 
@@ -89,3 +97,4 @@ EVM version paris. 11096 bytes runtime code; deployed code verified equal to thi
 
 v3: `test/vrci/vrci3-results.txt` (62 contract tests: 24 settings, 17 on the real dotNS, 21 with mocks) and
 `test/vrci/app-e2e3-results.txt` (20 app tests). All pass. v2 results are kept for reference.
+App round 4 (buyer's address and primary name in the sale batch): `test/vrci/app-e2e4-results.txt`, 14 checks, all pass.

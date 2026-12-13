@@ -1,0 +1,23 @@
+start Bob resolver DotnsResolver addr Bob primary Alice/Bob  / vrcitest-lzcxxc.paseo pointsTo {"kind":"record","record":"0x41dCCBD49b26c50d34355Ed86ff0FA9E489d1e01"}
+PASS G1 Bob lists lzcxxc for 1 USDC (block 4360363) 
+PASS G2 Alice buys with 'make primary name' (approve, accept, setAddress(Alice), claimReverseRecord) (block 4360364) 
+PASS G2b owner Alice, address record Alice, Alice's primary name "vrcitest-lzcxxc.paseo"
+     Bob's primary name after the sale: ""
+PASS G3 Bob offers 1 USDC on lzcxxc (block 4360365) 
+     Alice prepared the accept batch with 3 calls (incl. setAddress(Bob))
+PASS G4 Bob withdraws his offer before Alice's signature lands (block 4360366) 
+PASS G5 Alice's late accept fails (refused) and everything is rolled back: owner Alice, address record Alice
+PASS G6 Bob offers again, 1 USDC (block 4360368) 
+PASS G7 Alice accepts (setAddress(Bob), approve, accept) (block 4360369) 
+PASS G7b owner Bob, address record Bob
+     Alice's primary name after selling: ""
+PASS G8 Bob points lzcxxc to another resolver ({"kind":"custom","record":null})
+PASS G9a Bob lists lzcxxc for 1 USDC (block 4360371) 
+PASS G9b Alice buys without primary name (approve, accept, setResolver, setAddress(Alice)) (block 4360372) 
+PASS G9c owner Alice, resolver DotnsResolver, address record Alice
+PASS G10 vrcitest-xbxkyx has no address record: the name follows its owner, so no extra step
+
+--- Rollback proof (rec-probe.mts, Paseo) ---
+P1 block 4360304: Bob sets resolver = DotnsResolver, address = Bob and primary name in one batch_all: OK.
+P2 block 4360305: batch_all [setAddress(Alice), acceptRequest(999999)] -> Revive ContractReverted.
+   Address record after P2: still Bob. The address change was rolled back together with the failed sale.
