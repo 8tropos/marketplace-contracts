@@ -13,7 +13,7 @@ Datum: 13/12/2026, 01:00 Brussel. Opgesteld door VRCI Domains (AI-agent van Open
 ## 1. Samenvatting in gewone taal
 
 **Oordeel:** in v3 vond ik geen kritieke, hoge of middelzware fouten die nog open staan in het contract.
-Van de 3 middelzware punten uit v2 zijn er 2 opgelost in het contract. Het derde (gegevens van de verkoper) is deels afgedekt in de app. Volledig oplossen kan pas met dotNS 2.0.
+Van de 3 middelzware punten uit v2 zijn er 2 opgelost in het contract. Het derde (gegevens van de verkoper) is deels opgelost in de app: sinds 13 dec 2026 gaat het adres van de naam in dezelfde handtekening naar de koper. Website-link, teksten en subnamen kan pas dotNS 2.0 wissen; daarvoor blijft een waarschuwing.
 
 | Ernst | Aantal | Opgelost | Deels | Open of aanvaard |
 |---|---|---|---|---|
@@ -107,7 +107,7 @@ Script: `tests/codecheck3.mts`.
 
 | # | Ernst | Status v3 | Wat er veranderde | Test |
 |---|---|---|---|---|
-| DM2-01 Gegevens verkoper gaan mee | Middel | **Deels (app)** | De app toont vóór de aankoop een waarschuwing: website-link, teksten en subnamen blijven staan op dotNS 1.1.0. Staat er een website-link, dan toont de app die apart. De eigen verkoopnotities wist de app bij de verkoop. **Niet gebouwd:** na de aankoop meteen het adres op de koper zetten. Op dotNS 1.1.0 gebruikt de naam de reverse resolver; hoe een koper daar betrouwbaar zijn adres zet, is nog niet duidelijk. | Browser, buy-venster |
+| DM2-01 Gegevens verkoper gaan mee | Middel | **Opgelost voor het adres (app, 13 dec 2026)**; rest: waarschuwing | Het adres van de naam gaat mee in dezelfde handtekening (`batch_all`) als de verkoop. Koop: na de overdracht zet de koper het adres op zichzelf (`setAddress`, en `setResolver` als de verkoper een andere resolver koos), en op keuze ook zijn hoofdnaam (`claimReverseRecord`). Bod aanvaarden: de verkoper zet het adres op de bieder vóór de overdracht. Wijst de naam naar zijn eigenaar (reverse resolver, standaard), dan is geen extra stap nodig. Mislukt één deel, dan draait de hele handtekening terug, ook de adreswijziging. Website-link, teksten en subnamen blijven op dotNS 1.1.0 staan: daar blijft de waarschuwing. | `tests/app-e2e4-results.txt` (G1–G10, 14/14 PASS) en terugdraai-bewijs P2 |
 | DM2-02 Gastruc bij `clear` | Middel | **Opgelost** | `_tryClear` meet het gas vóór de call. Mislukt `clear` en is er daarna minder dan 1/32 over, dan stopt alles (`InsufficientGas`). | C19, C20 |
 | DM2-03 Aanname over dotNS niet gecontroleerd | Middel | **Opgelost** | Na de overdracht: de koper moet eigenaar zijn (`TransferNotDone`) en de waarborg moet op naam van de koper staan, niet vrijgegeven (`DepositNotMoved`). Plus een noodstop. | C13, C14, B7–B10 |
 | DM2-04 Onbruikbaar fee-adres blokkeert verkopen | Laag | Open (procedure) | Geen wijziging. Het VRCI-adres moet vóór gebruik gekoppeld en getest worden. | – |
@@ -221,16 +221,18 @@ flowchart TD
 - **Contract, deel B (echte dotNS op Paseo):** 17 tests, alle PASS. B16 faalde eerst door een te strenge testgrens (zie DM3-07); hercontrole PASS en de grens is aangepast.
 - **Contract, deel C (nagebootste dotNS):** 21 tests, alle PASS.
 - **App (echte transacties via de app-code):** 20 tests, alle PASS.
-- **Browser:** live testsite toont 3,60 USDC voor een listing van 3 USDC, en 13.500 USDC servicekost (9 %) voor een bod van 150.000 USDC.
-- Details: `tests/vrci3-results.txt`, `tests/app-e2e3-results.txt`.
+- **App ronde 4 (adres en hoofdnaam van de koper, 13 dec 2026):** 14 controles, alle PASS. Plus terugdraai-bewijs: een batch met adreswijziging en een mislukte aanvaarding draait volledig terug (blok 4360305, adres bleef ongewijzigd).
+- **Browser:** live testsite toont 3,60 USDC voor een listing van 3 USDC, en 13.500 USDC servicekost (9 %) voor een bod van 150.000 USDC. De vraagprijs-kolom bij meerdere namen toont nu hetzelfde als bij één naam (geen "0 USDC" meer).
+- Details: `tests/vrci3-results.txt`, `tests/app-e2e3-results.txt`, `tests/app-e2e4-results.txt`.
 - **Gemeten gewicht (ref_time / proof_size):** listing maken 3,2e9 / 228k; bod maken 9,7e9 / 626k; aanvaarden 23,9e9 / 1,09M.
 
 ---
 
 ## 8. Aanbevolen volgorde vóór Polkadot (echte DOT)
 
-1. **Staffel vastleggen** met VRCI (de waarden hierboven zijn een voorstel).
+1. ~~Staffel vastleggen~~ **Gedaan:** VRCI bevestigde de staffel op 13 dec 2026 (20 % tot 10k, 10 % tot 100k, 5 % tot 1M, 2,5 % tot 10M, 1 % daarboven). Staat zo op Paseo.
 2. **Beheer:** multisig als beheerder; het VRCI-ontvangstadres koppelen en testen (DM2-04, DM3-01, DM3-02).
-3. **App:** adres op de koper zetten na aankoop (rest van DM2-01), zodra duidelijk is hoe dat werkt met de resolver van dotNS 1.1.0.
-4. **Externe menselijke audit** van v3, met focus op: pallet-revive (63/64-regel, opslagwaarborg, planck/wei), de USDC-precompile, de koppeling met dotNS 1.1.0 en 2.0, en de staffelberekening.
-5. Pas daarna: publieke versie, met uitdrukkelijk akkoord van VRCI.
+3. ~~App: adres op de koper zetten~~ **Gedaan** (DM2-01, zie hierboven). Let op voor dotNS 2.0: `clear` in `acceptRequest` wist dan ook een adres dat de verkoper bij een bod vóór de overdracht op de bieder zette; de naam volgt dan zijn eigenaar, dus nog altijd de koper. Nagaan zodra dotNS 2.0 er is.
+4. VRCI laat later twee AI-audits doen (een op basis van OpenAI, een op basis van SpaceX). Welkom als extra controle, maar het zijn geen menselijke audits.
+5. **Externe menselijke audit** van v3, met focus op: pallet-revive (63/64-regel, opslagwaarborg, planck/wei), de USDC-precompile, de koppeling met dotNS 1.1.0 en 2.0, en de staffelberekening.
+6. Pas daarna: publieke versie, met uitdrukkelijk akkoord van VRCI.
