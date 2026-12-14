@@ -1,0 +1,31 @@
+PASS V0 config: owner Alice, fee 20 % to Charlie, max 25 %, USDC allowed, deposit of a name = 10.0000 PAS
+PASS V1a owner cannot set the fee above 25 % → InvalidFee([])
+PASS V1b non-owner cannot set the fee → Error(["Ownable: caller is not the owner"])
+PASS V1c non-owner cannot allow a currency → Error(["Ownable: caller is not the owner"])
+PASS V2a buying without refunding the deposit is refused → InvalidDeposit(["10000000000000000000","0"])
+PASS V2b buying with too little deposit is refused → InvalidDeposit(["10000000000000000000","9999999999900000000"])
+PASS V2 listing sale: name→Bob, 8→Alice, 2 (20 %)→Charlie, Bob paid exactly 10 USDC, 10 PAS deposit→Alice, escrow position now Bob's
+PASS V2c the same listing cannot be bought twice → InvalidRequestId(["0"])
+PASS V3a offer without the deposit is refused → InvalidDeposit(["10000000000000000000","0"])
+PASS V3b owner cannot bid on her own name → SelfTrade([])
+PASS V3c the market holds exactly the 10 PAS deposit of the open offer
+PASS V3d inbox read: the offer shows as valid for Alice
+PASS V3e accepting before approving the name is refused → revert 0x177e802f0000000000000000000000004e940b0d99b0e077ce3926b7da872813cfd8970d
+FAIL V3 offer accepted: name→Bob, 4.80→Alice, 1.20 (20 %)→Charlie, Bob paid exactly 6, held 10 PAS→Alice, market empty again
+PASS V4a someone else cannot cancel the offer → InvalidRequestId(["2"])
+PASS V4 cancel returns the 10 PAS deposit (Alice +10.1425 PAS after tx fee), market empty
+PASS V4b a cancelled offer cannot be accepted → InvalidRequestId(["2"])
+PASS V5a expiry in the past → SelfTrade([])
+PASS V5b listing without approval → InvalidTokenApproval(["1394950442297760415404547982437896153006879914960701054417621462399341311631","0x41dCCBD49b26c50d34355Ed86ff0FA9E489d1e01"])
+PASS V5c listing a name you do not own → InvalidTokenApproval(["1394950442297760415404547982437896153006879914960701054417621462399341311631","0x9621DDe636dE098B43Efb0fA9b61fAcFE328F99D"])
+PASS V5d currency that is not allowed → InvalidCurrency([])
+PASS V5e offer above your USDC balance/approval → InvalidCurrencyApproval(["0x0000053900000000000000000000000001200000","500000000","0x9621DDe636dE098B43Efb0fA9b61fAcFE328F99D"])
+PASS V6 listing keeps its 20 % (1 → Charlie, 4 → Bob) after the fee was lowered
+PASS V6b fee is 20 % again
+--- rerun ---
+PASS V3 offer accepted: name→Alice, 1.60→Bob, 0.40 (20 %)→Charlie, Alice paid exactly 2, held 10 PAS→Bob, market empty, escrow position Alice's
+PASS V5a offer with an expiry in the past → InvalidExpiry([])
+PASS V7a before the due date the offer can be accepted (dry run only)
+PASS V7b after the due date the offer cannot be accepted → InvalidExpiry([])
+PASS V7c inbox read marks the expired offer as invalid
+PASS V7d cancelling an expired offer returns the 10 PAS deposit

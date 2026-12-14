@@ -1,0 +1,8 @@
+PASS T0 market owner = Alice, no royalty by default (dotNS has no ERC-2981)
+PASS T1 USDC transfer through the precompile
+PASS T2 listing sale: name→Bob, 10→Alice, 0.25 fee→Charlie, in one transaction
+PASS T2b same listing cannot be bought twice
+PASS T3 offer accepted: name→Bob, 4.875→Alice, 0.125 fee→Charlie, Bob paid exactly 5
+PASS T4 fee enforced by the contract: 0.2 → Charlie even when the site fee is left out
+PASS T5 cancelled, withdrawn and expired listings cannot be bought
+FAIL T6 only 0 events

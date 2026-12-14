@@ -1,0 +1,22 @@
+// Dry-run every app batch builder of src/dotns/market.ts with public dev accounts (no signing).
+import * as M from "/var/lib/openbot/OpenBot/Shared/vrci-domains/app/src/dotns/market.ts";
+import { acct } from "/tmp/dd-signer/lib.mts";
+const alice = acct("//Alice"), bob = acct("//Bob");
+const s = await M.loadMarket("paseo", true);
+console.log("config", s.config.feeBps, s.config.maxFeeBps, s.config.owner);
+for (const r of s.requests) console.log("#" + r.id, r.label, r.isListing ? "listing" : "offer", M.formatToken(r.price), "valid", r.valid, "expired", r.expired, "dep", r.depositPlanck, "creator", r.creator.slice(0, 8));
+console.log("inbox Alice", M.inboxOf(s, alice.h160).map((r) => r.id));
+const z = M.forName(s, "vrcitest-xbxkyx"); console.log("xbxkyx listing", z.listing?.id);
+const t = async (name: string, f: () => Promise<any>) => { try { const p = await f(); console.log("OK  ", name, "calls", p.calls, "value", p.value); } catch (e: any) { console.log("FAIL", name, e.message.slice(0, 200)); } };
+await t("buy #6 by Bob", () => M.buildBuy("paseo", bob.ss58, s, z.listing!));
+const off = s.requests.find((r) => !r.isListing && r.valid)!;
+await t(`accept offer #${off.id} by Alice`, () => M.buildAcceptOffer("paseo", alice.ss58, off));
+await t("offer Alice on vrcitest-dwccll", () => M.buildOffer("paseo", alice.ss58, s, "vrcitest-dwccll", M.parseToken("1.5")!, Math.floor(Date.now() / 1000) + 86400 * 7));
+await t("listing Bob vrcitest-lzcxxc", () => M.buildListing("paseo", bob.ss58, "vrcitest-lzcxxc", M.parseToken("4")!, Math.floor(Date.now() / 1000) + 86400 * 30));
+await t(`cancel #${off.id} by Bob`, () => M.buildCancel("paseo", bob.ss58, s, off));
+await t("cancel listing by Alice", () => M.buildCancel("paseo", alice.ss58, s, z.listing!));
+await t("setFee by Alice", () => M.buildSetFee("paseo", alice.ss58, s.config.feeRecipient, 2000));
+await t("setFee 30% refused", () => M.buildSetFee("paseo", alice.ss58, s.config.feeRecipient, 3000));
+await t("setFee by Bob refused", () => M.buildSetFee("paseo", bob.ss58, s.config.feeRecipient, 2000));
+await t("self offer refused", () => M.buildOffer("paseo", alice.ss58, s, "vrcitest-zarxxx", 1000000n, Math.floor(Date.now() / 1000) + 86400));
+process.exit(0);

@@ -1,0 +1,52 @@
+     New test name: vrcitest-gnesiw.paseo
+PASS R1 before step 1 the resume check says "no-commit" (expect no-commit)
+PASS R2 safety stop when another account would sign: "Safety stop: vrcitest-gnesiw.paseo would go to another account (0x9621DDe636dE09"
+PASS R3 step 1 (reserve) final in block 4365584
+PASS R4 settle window after step 1 runs until 13:23:24 (Brussel)
+PASS R5 after step 1 the resume check says "ready" (commitment seen on chain)
+PASS R6 after the wait: "ready" (expect ready)
+     register: 1 calls, value 100000000000 planck, review (shown by the panel)
+PASS R7 step 2 (register and pay) final in block 4365599
+PASS R8 fresh owner check: yes, owner Alice
+PASS R9 resume after step 2 says "done" even inside the settle window (expect done)
+PASS R10 a name owned by Bob counts as "no" for Alice (expect no)
+     market 0xab0bf1a419c1224395e184e62f13b12895bd02d7, paused false, fee to Charlie
+PASS M1 Alice lists the new name for 1.00 USDC (final in block 4365614) 
+PASS M1 Alice lists the new name for 1.00 USDC: app after-checks 3/3 ok: Listing #14 is on the marketplace; Listing is valid; Service fee as shown
+PASS M1b listing #14 visible in the market
+PASS M2 Alice offers 1.20 USDC on Bob's vrcitest-xbxkyx (final in block 4365628) 
+PASS M2 Alice offers 1.20 USDC on Bob's vrcitest-xbxkyx: app after-checks 4/4 ok: Offer #15 is on the marketplace; Service fee as shown; Locked amount as shown; Spending limit covers your offers
+     offer review: [["Name","vrcitest-xbxkyx.paseo"],["Your offer · to the owner","1.20 USDC"],["Service fee","0.24 USDC"],["You pay if accepted","1.44 USDC"],["Locked now · name deposit","10 PAS"],["Locked now · total","10 PAS (back if you withdraw; the split may change by the time the offer is accepted)"],["Spending limit for","marketplace 0xAb0bf1A419c1224395E184e62F13b12895bd02d7"],["Limit now","2.40 USDC"],["Limit set to","3.84 USDC"],["Taken now","0.00 USDC"],["Can be taken later","3.84 USDC (your open offers, only when accepted)"]]
+PASS M2b review splits the locked amount: deposit 10 PAS, transfer fee undefined, total 10 PAS (back if you withdraw; the split may change by the time the offer is accepted)
+PASS M3 Bob buys Alice's listing (final in block 4365645) 
+PASS M3 Bob buys Alice's listing: app after-checks 4/4 ok: Name belongs to the buyer; Name points to the buyer; Old sale note removed; Spending limit still covers your open offers
+     buy review: [["Name","vrcitest-gnesiw.paseo"],["Seller","0x9621DDe636dE098B43Efb0fA9b61fAcFE328F99D"],["Price · to the seller","1.00 USDC"],["Service fee","0.20 USDC"],["You pay","1.20 USDC"],["Deposit · to the seller","10 PAS"],["Spending limit for","marketplace 0xAb0bf1A419c1224395E184e62F13b12895bd02d7"],["Limit now","0.00 USDC"],["Limit set to","1.20 USDC"],["Taken now","1.20 USDC"],["Limit left after this","about 0.00 USDC"],["Can be taken later","0.00 USDC (your open offers, only when accepted)"]]
+PASS M3b allowance rows: set 1.20 USDC, taken 1.20 USDC, left about 0.00 USDC
+PASS M3c name→Bob, Alice +1.000000, VRCI (Charlie) +0.200000, Bob −1.200000
+PASS M3d Bob's limit left after the buy: 0.000000 (expect 0)
+PASS M4 Bob accepts Alice's offer on xbxkyx (final in block 4365660) 
+PASS M4 Bob accepts Alice's offer on xbxkyx: app after-checks 3/3 ok: Name belongs to the buyer; Name points to the buyer; Old sale note removed
+PASS M4b review: Primary name = "not changed by this sale; the buyer can set it later"; After the sale = "the name and, if it had an address, that address go to the buyer; your old sale note is cleared"
+PASS M4c xbxkyx now owned by Alice
+PASS M5a Bob lists the new name for 5.00 USDC (final in block 4365673) 
+PASS M5a Bob lists the new name for 5.00 USDC: app after-checks 3/3 ok: Listing #16 is on the marketplace; Listing is valid; Service fee as shown
+PASS M5b Bob lists the same name again for 6.00 USDC (final in block 4365690) 
+PASS M5b Bob lists the same name again for 6.00 USDC: app after-checks 3/3 ok: Listing #17 is on the marketplace; Listing is valid; Service fee as shown
+     Bob's open listings for vrcitest-gnesiw: #16 5.00 USDC, #17 6.00 USDC
+PASS M5c Bob withdraws the first listing (final in block 4365704) 
+PASS M5c Bob withdraws the first listing: app after-checks 1/1 ok: Withdrawn from the marketplace
+PASS M5d review: Permission = "kept: another sale of yours for this name still needs it"
+PASS M5e marketplace permission still set after the first withdrawal
+PASS M5f Bob withdraws the last listing (final in block 4365719) 
+PASS M5f Bob withdraws the last listing: app after-checks 2/2 ok: Withdrawn from the marketplace; Marketplace permission removed
+PASS M5g review: Permission = "the marketplace may no longer transfer this name"
+PASS M5h permission removed after the last withdrawal
+PASS M6a Bob offers 1.00 USDC on Alice's vrcitest-xbxkyx (final in block 4365735) 
+PASS M6a Bob offers 1.00 USDC on Alice's vrcitest-xbxkyx: app after-checks 4/4 ok: Offer #18 is on the marketplace; Service fee as shown; Locked amount as shown; Spending limit covers your offers
+     Bob's limit with the open offer: 1.200000
+PASS M6b Bob withdraws his offer (final in block 4365749) 
+PASS M6b Bob withdraws his offer: app after-checks 2/2 ok: Withdrawn from the marketplace; Spending limit lowered
+     withdraw review: [["Withdraw","offer of vrcitest-xbxkyx.paseo"],["Amount","1.00 USDC"],["You get back","10 PAS"],["Spending limit","1.20 USDC → 0.00 USDC"]]
+PASS M6c Bob's limit after withdrawal: 0.000000 (expect 0)
+PASS M7 re-running M1's after-check now that the listing is sold reports: Listing is on the marketplace; Listing is valid; Service fee as shown (expect a failed check)
+     duration 359 s

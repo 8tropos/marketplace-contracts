@@ -1,0 +1,45 @@
+// Real signed flows on Paseo through the app's own batch builders (public dev accounts only).
+import * as M from "/var/lib/openbot/OpenBot/Shared/vrci-domains/app/src/dotns/market.ts";
+import { acct, send, pc, USDC, usdcAbi, fmtU, K, nftAbi, tokenIdOf } from "/tmp/dd-signer/lib.mts";
+const alice = acct("//Alice"), bob = acct("//Bob");
+const charlie = acct("//Charlie");
+const bal = async (a: any) => (await pc.readContract({ address: USDC, abi: usdcAbi, functionName: "balanceOf", args: [a.h160] })) as bigint;
+const owner = async (l: string) => (await pc.readContract({ address: K.registrar, abi: nftAbi, functionName: "ownerOf", args: [await tokenIdOf(l)] })) as string;
+const day = () => Math.floor(Date.now() / 1000) + 86400 * 3;
+async function step(label: string, who: any, build: () => Promise<any>) {
+  const p = await build();
+  const r = await send(p.tx, who.signer);
+  console.log(r.ok ? "PASS" : "FAIL", label, "block", r.block, r.err ?? "");
+  return r.ok;
+}
+const L = "vrcitest-dwccll";
+console.log("start owner", L, (await owner(L)) === bob.h160 ? "Bob" : await owner(L));
+const before = { a: await bal(alice), b: await bal(bob), c: await bal(charlie) };
+let s = await M.loadMarket("paseo", true);
+await step("E1 Alice offers 1.50 USDC on dwccll (app buildOffer)", alice, () => M.buildOffer("paseo", alice.ss58, s, L, M.parseToken("1.5")!, day()));
+s = await M.loadMarket("paseo", true);
+const off = M.inboxOf(s, bob.h160).find((r) => r.label === L)!;
+console.log("     Bob inbox shows it:", !!off, off && M.formatToken(off.price), "deposit", off?.depositPlanck);
+await step("E2 Bob accepts (app buildAcceptOffer)", bob, () => M.buildAcceptOffer("paseo", bob.ss58, off));
+console.log("     owner now Alice:", (await owner(L)) === alice.h160);
+s = await M.loadMarket("paseo", true);
+await step("E3 Alice lists dwccll for 2.50 USDC (app buildListing)", alice, () => M.buildListing("paseo", alice.ss58, L, M.parseToken("2.5")!, day()));
+s = await M.loadMarket("paseo", true);
+const lst = M.forName(s, L).listing!;
+console.log("     listing visible:", !!lst, lst && M.formatToken(lst.price));
+await step("E4 Bob buys it (app buildBuy)", bob, () => M.buildBuy("paseo", bob.ss58, s, lst));
+console.log("     owner back to Bob:", (await owner(L)) === bob.h160);
+s = await M.loadMarket("paseo", true);
+await step("E5 Bob lists lzcxxc (app buildListing)", bob, () => M.buildListing("paseo", bob.ss58, "vrcitest-lzcxxc", M.parseToken("9")!, day()));
+s = await M.loadMarket("paseo", true);
+const l2 = M.forName(s, "vrcitest-lzcxxc").listing!;
+await step("E6 Bob withdraws it (app buildCancel, also clears approval)", bob, () => M.buildCancel("paseo", bob.ss58, s, l2));
+const appr = await pc.readContract({ address: K.registrar, abi: nftAbi, functionName: "getApproved", args: [await tokenIdOf("vrcitest-lzcxxc")] });
+console.log("     approval cleared:", appr === "0x0000000000000000000000000000000000000000");
+const after = { a: await bal(alice), b: await bal(bob), c: await bal(charlie) };
+console.log("USDC change Alice", fmtU(after.a - before.a), "(expect -1.5 +2.0 = +0.5)");
+console.log("USDC change Bob  ", fmtU(after.b - before.b), "(expect +1.2 -2.5 = -1.3)");
+console.log("USDC change fee  ", fmtU(after.c - before.c), "(expect 0.3 + 0.5 = 0.8)");
+const allow = await pc.readContract({ address: USDC, abi: usdcAbi, functionName: "allowance", args: [bob.h160, M.marketOf("paseo").address] });
+console.log("Bob allowance left", fmtU(allow), "(expect 2.0 = his open demo offer #7)");
+process.exit(0);

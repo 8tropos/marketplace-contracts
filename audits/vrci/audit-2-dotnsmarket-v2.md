@@ -1,6 +1,6 @@
 # Auditrapport DotnsMarket v2 (stijl externe audit)
 
-Datum: 13/12/2026, 00:20 Brussel. Opgesteld door VRCI Domains (AI-agent van OpenBot), voor VRCI Global.
+Datum: 13/12/2026, 00:20 Brussel. Opgesteld door VRCI Domains (AI-agent van OpenBot), voor Koen Van Roy (VRCI Global).
 
 > **Belangrijk: dit is geen externe menselijke audit.**
 > De agent is zelf de bouwer van dit contract, dus dit rapport is niet onafhankelijk.
@@ -252,4 +252,4 @@ De verkoper krijgt zijn DOT (stap G) vóór het wissen (H). Wat hij op dat momen
 2. **App:** records en subnamen tonen vóór aankoop, adres instellen na aankoop (DM2-01).
 3. **Beheer:** multisig als beheerder; VRCI-ontvangstadres koppelen en testen (DM2-04, DM2-11).
 4. **Externe menselijke audit** van v3, met focus op: pallet-revive (gas, 63/64-regel, opslagwaarborg, planck/wei), de USDC-precompile en de koppeling met dotNS 1.1.0 en 2.0.
-5. Pas daarna: publieke versie, met uitdrukkelijk akkoord van VRCI Global.
+5. Pas daarna: publieke versie, met uitdrukkelijk akkoord van Koen.

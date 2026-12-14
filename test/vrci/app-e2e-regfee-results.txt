@@ -1,0 +1,18 @@
+     Build under test: 221a556 (clean copy), 2026-12-13T21:33:35.317Z
+     Test names (15 characters): vrcifee-hssjdv, vrcifee-inekvb
+     step 1 (both names): final in block 4382618
+PASS no fee choice -> refused: "Choose how to pay the service fee."
+PASS USDC batch: fee 20 USDC to Fees address, 1 name
+PASS USDC: vrcifee-hssjdv registered, block 4382631
+PASS USDC: Alice paid 20 USDC (was 74.677434 USDC, now 54.677434 USDC)
+PASS USDC: Fees address received 20 USDC (now 20 USDC)
+PASS USDC: Fees PAS balance unchanged (20.0000 PAS)
+     PAS: CoinGecko 1 DOT = 0.556277 USD at 22:34:22 Brussel -> 35.9534 PAS per name
+PASS PAS: vrcifee-inekvb registered, block 4382647
+PASS PAS: Fees address received 35.9534 PAS (expected 35.9534 PAS)
+PASS PAS: no USDC moved
+PASS PAS: amount is worth at least 20 USD at that price
+     Bob has 9.05 USDC
+PASS Bob, too little USDC: stopped before signing: "Not enough USDC for the service fee. Choose another way to pay, or add USDC. (Assets.BalanceLow)"
+PASS Bob: no name, no USDC and no PAS spent
+PASS Bob: same name with the PAS fee passes the dry run (not sent)
