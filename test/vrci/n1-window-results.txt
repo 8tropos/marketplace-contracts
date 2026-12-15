@@ -1,0 +1,10 @@
+MORTAL_PERIOD 64
+B (anchor 40 blocks older, not sent): signed at block 4461265, asked end 4461329, best 4461320, chain longevity 8, chain end 4461329 -> EQUAL
+  checkSignedWindow with the asked end: passes
+  checkSignedWindow if the app had asked one block less (chain window 1 longer): refuses (good)
+  checkSignedWindow if the app had asked one block more (chain window 1 shorter): refuses
+A (finalized block, as signAndSend, sent): signed at block 4461305, asked end 4461369, best 4461320, chain longevity 48, chain end 4461369 -> EQUAL
+  checkSignedWindow with the asked end: passes
+  checkSignedWindow if the app had asked one block less (chain window 1 longer): refuses (good)
+  checkSignedWindow if the app had asked one block more (chain window 1 shorter): refuses
+A sent: included in block 4461321 (ok true); window [4461305, 4461369) -> inside

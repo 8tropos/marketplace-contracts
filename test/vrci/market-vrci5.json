@@ -1,0 +1,34 @@
+{
+ "market": "0x3e591e50965a1b9239527504e23cf6af945d8e86",
+ "block": 4461115,
+ "mockMarket": "0x4756686ca2745cc914190dc1fd92f0900bdbe6df",
+ "mockEscrow": "0x9c68f8b9c1b59711297d219fa816b644a88c4900",
+ "mockRegistrar": "0xc8f333edd3d76e4d45f9592a26d3438976c39068",
+ "mockRegistry": "0xdd8f975202d20c943b872b88fa22ff5da143022b",
+ "owner": "0x9621DDe636dE098B43Efb0fA9b61fAcFE328F99D",
+ "feeRecipient": "0xe2235A2FfE0354B27A6a1c543be6BF2920ff2134",
+ "tiers": [
+  {
+   "upTo": "10000000000",
+   "bps": 2000
+  },
+  {
+   "upTo": "100000000000",
+   "bps": 1000
+  },
+  {
+   "upTo": "1000000000000",
+   "bps": 500
+  },
+  {
+   "upTo": "10000000000000",
+   "bps": 250
+  },
+  {
+   "upTo": "340282366920938463463374607431768211455",
+   "bps": 100
+  }
+ ],
+ "minPrice": "1000000",
+ "version": 5
+}

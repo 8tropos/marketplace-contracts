@@ -98,6 +98,30 @@ A new contract means a new address: listings and offers on v3 stay there. The ap
 (one signature: cancel the requests, remove the name approval for the old market, set the USDC allowance to 0).
 11264 bytes runtime code (v3: 11096).
 
+## v5 draft (15 Dec 2026, not final)
+
+Repair round after the AI audit of v4 (`audit-v4-06182f5-8040c70.md`). No change to the cost rule or the fee schedule.
+
+1. **N5: soulbound check at acceptance.** A name that became soulbound after it was listed (or after an offer was
+   made) can no longer be sold: `acceptRequest` reverts with `Soulbound`, the same error as at creation.
+2. **N4: strict transfer-fee quote.** `transferFeeOf` only reads "no fee" when `quoteTransferFee` fails without error
+   data (function missing on older dotNS). Any failure with error data stops the sale with the new error
+   `TransferFeeUnknown(tokenId)`. A quote that runs out of gas also returns empty data on pallet-revive; this stays
+   safe because dotNS 1.1.0 checks its own fee (`UnexpectedValue` / `TransferFeeRequired`), so a fee read too low
+   can only make the sale fail, never make it cheaper (tests D6/D7).
+3. **Listing validity without a quote.** Real dotNS reverts on a quote to `address(0)`, so `isRequestValid` no
+   longer quotes for listings; the fee depends on the buyer and is checked at acceptance.
+
+Open: N7 (fee recipient per order) waits for a decision by the owner. v5 is only deployed as test instances.
+11319 bytes runtime code.
+
+| v5 test instance | Address | Block |
+|---|---|---|
+| real dotNS (owner //Alice, fee //Charlie) | `0x3e591e50965a1b9239527504e23cf6af945d8e86` | 4461115 |
+| mocks | `0x4756686ca2745cc914190dc1fd92f0900bdbe6df` | 4461115 |
+
+Results: `test/vrci/vrci5-results.txt`, 75 contract tests (incl. part D for N4/N5), all pass.
+
 ## Paseo test deployments
 
 | Version | Address | Block | Rule |

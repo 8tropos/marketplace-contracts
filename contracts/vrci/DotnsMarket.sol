@@ -17,7 +17,8 @@ interface IDotnsRegistrar {
   function getApproved(uint256 tokenId) external view returns (address);
   function isApprovedForAll(address owner, address operator) external view returns (bool);
   function safeTransferFrom(address from, address to, uint256 tokenId) external payable;
-  /// dotNS 1.1.0. Removed in later releases: a failing call is read as "no fee".
+  /// dotNS 1.1.0. May be removed in a later release: only a call that fails WITHOUT error data (the
+  /// function does not exist) is read as "no fee". Any other failure stops the sale (v5).
   function quoteTransferFee(uint256 tokenId, address to) external view returns (uint256);
   function isSoulbound(uint256 tokenId) external view returns (bool);
 }
@@ -63,6 +64,10 @@ interface IDotnsNameEscrow {
  *   fixed price this caps everything a buyer can ever pay in the currency for that request.
  * - v4: a request in a currency that the owner no longer allows can not be accepted any more
  *   (it can still be cancelled, and the held native value still goes back).
+ * - v5: a name that became soulbound after the request was made can not be sold (checked again on
+ *   acceptance, same error as on creation).
+ * - v5: when dotNS can not quote its transfer fee because of an error (not because the function is
+ *   missing), the sale stops instead of reading the fee as 0.
  *
  * For an offer the market holds the native part until the offer is accepted (then it goes to the
  * seller and to dotNS, any surplus back to the bidder) or cancelled (then all of it goes back to the
@@ -192,6 +197,7 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
   error Soulbound(uint256 tokenId);
   error SelfTrade();
   error RenounceDisabled();
+  error TransferFeeUnknown(uint256 tokenId);
   error UnsupportedContractInterface(address contractAddress, bytes4 interfaceId);
 
   //
@@ -409,6 +415,10 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
     if (!currencyAllowed[request.currency]) {
       revert InvalidCurrency();
     }
+    // v5: the name may have become soulbound after the request was made. Same error as on creation.
+    if (_isSoulbound(request.tokenId)) {
+      revert Soulbound(request.tokenId);
+    }
     if (request.creator == msg.sender) {
       revert SelfTrade();
     }
@@ -547,8 +557,8 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
       return (false, request);
     }
     if (request.isListing) {
-      (bool ok,) = _nativeDue(request.tokenId, address(0));
-      valid = ok && latestListing[request.tokenId] == requestId && _hasListingApproval(request.tokenId, request.creator);
+      // v5: the dotNS transfer fee depends on the buyer, who is not known yet; it is checked on acceptance.
+      valid = _depositReadable(request.tokenId) && latestListing[request.tokenId] == requestId && _hasListingApproval(request.tokenId, request.creator);
     } else {
       address owner_ = _ownerOf(request.tokenId);
       (bool ok, uint256 due) = _nativeDue(request.tokenId, request.creator);
@@ -611,10 +621,17 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
   }
 
   /// The dotNS transfer fee for moving the name from its current owner to `to` (0 when dotNS charges none).
+  /// v5: 0 only when the call fails without error data (the quote function does not exist). Any other
+  /// failure reverts, so a broken quote never reads as "free". A failure without data can also mean
+  /// that the call ran out of gas; that is safe, because dotNS checks its own fee on the transfer:
+  /// a 0 that is too low makes the sale fail, it can never make the name cheaper.
   function transferFeeOf(uint256 tokenId, address to) public view returns (uint256) {
     try registrar.quoteTransferFee(tokenId, to) returns (uint256 fee) {
       return fee;
-    } catch {
+    } catch (bytes memory reason) {
+      if (reason.length != 0) {
+        revert TransferFeeUnknown(tokenId);
+      }
       return 0;
     }
   }
@@ -639,6 +656,12 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
     } catch {
       return (false, 0);
     }
+  }
+
+  function _depositReadable(uint256 tokenId) internal view returns (bool ok) {
+    try this.depositOf(tokenId) returns (uint256) {
+      ok = true;
+    } catch {} // solhint-disable-line no-empty-blocks
   }
 
   function _isSoulbound(uint256 tokenId) internal view returns (bool soulbound) {

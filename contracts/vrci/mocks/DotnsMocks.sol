@@ -64,7 +64,16 @@ contract MockRegistrar {
   function isApprovedForAll(address o, address op) external view returns (bool) { return _operator[o][op]; }
   function approve(address to, uint256 id) external { require(msg.sender == _owner[id], "not owner"); _approved[id] = to; }
   function setApprovalForAll(address op, bool ok) external { _operator[msg.sender][op] = ok; }
-  function quoteTransferFee(uint256 id, address) external view returns (uint256) { return fee[id]; }
+  // v5 tests: 0 = normal quote, 1 = fails with an error message, 2 = fails without error data (function missing),
+  // 3 = burns all gas it gets (out of gas)
+  uint256 public quoteMode;
+  function setQuoteMode(uint256 m) external { quoteMode = m; }
+  function quoteTransferFee(uint256 id, address) external view returns (uint256) {
+    if (quoteMode == 1) revert("quote broken");
+    if (quoteMode == 2) { assembly { revert(0, 0) } }
+    if (quoteMode == 3) { uint256 x; while (true) { x = uint256(keccak256(abi.encode(x))); } }
+    return fee[id];
+  }
   function isSoulbound(uint256 id) external view returns (bool) { return soulbound[id]; }
 
   function safeTransferFrom(address from, address to, uint256 id) external payable {
