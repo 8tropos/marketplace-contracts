@@ -98,7 +98,7 @@ A new contract means a new address: listings and offers on v3 stay there. The ap
 (one signature: cancel the requests, remove the name approval for the old market, set the USDC allowance to 0).
 11264 bytes runtime code (v3: 11096).
 
-## v5 draft (15 Dec 2026, not final)
+## v5 (15 Dec 2026)
 
 Repair round after the AI audit of v4 (`audit-v4-06182f5-8040c70.md`). No change to the cost rule or the fee schedule.
 
@@ -112,21 +112,27 @@ Repair round after the AI audit of v4 (`audit-v4-06182f5-8040c70.md`). No change
 3. **Listing validity without a quote.** Real dotNS reverts on a quote to `address(0)`, so `isRequestValid` no
    longer quotes for listings; the fee depends on the buyer and is checked at acceptance.
 
-Open: N7 (fee recipient per order) waits for a decision by the owner. v5 is only deployed as test instances.
-11319 bytes runtime code.
+N7 (fee recipient per order): the owner chose to keep the current rule (decision 15 Dec 2026). A new fee address
+also applies to open requests; the owner key is the trust point until a multisig takes over.
+11319 bytes runtime code. Deployed code of the app instance verified equal to this source (only the immutables
+registrar, name escrow and registry differ): `test/vrci/codecheck5.mts`.
 
-| v5 test instance | Address | Block |
+| v5 instance | Address | Block |
 |---|---|---|
+| app (owner VRCI Contracts address, fee to VRCI Fees address) | `0xd9da4cf1878b0ef72b3c87c7ed000fb93ed36978` | 4467346 |
 | real dotNS (owner //Alice, fee //Charlie) | `0x3e591e50965a1b9239527504e23cf6af945d8e86` | 4461115 |
 | mocks | `0x4756686ca2745cc914190dc1fd92f0900bdbe6df` | 4461115 |
 
-Results: `test/vrci/vrci5-results.txt`, 75 contract tests (incl. part D for N4/N5), all pass.
+Results: `test/vrci/vrci5-results.txt`, 75 contract tests (incl. part D for N4/N5), all pass;
+`test/vrci/app-e2e-v5-results.txt`, 16 app checks against the app instance (listing, buy, offer, accept, fee to the
+VRCI Fees address, v4 as the older marketplace), all pass. v4 had no open requests when v5 came.
 
 ## Paseo test deployments
 
 | Version | Address | Block | Rule |
 |---|---|---|---|
-| v4 (current, app) | `0x18b7116d0c15c1fffe55469bc163a304f702e044` | 4382814 | as v3, signed `maxFee`, currency check at accept; owner = VRCI Contracts address, fee to VRCI Fees address |
+| v5 (current, app) | `0xd9da4cf1878b0ef72b3c87c7ed000fb93ed36978` | 4467346 | as v4, soulbound check at accept, strict transfer-fee quote; owner = VRCI Contracts address, fee to VRCI Fees address |
+| v4 (older, withdraw only) | `0x18b7116d0c15c1fffe55469bc163a304f702e044` | 4382814 | as v3, signed `maxFee`, currency check at accept; owner = VRCI Contracts address, fee to VRCI Fees address |
 | v4 (test, real dotNS) | `0xd3fe65b6ef766cd146fc2ddbae274365c7d45215` | 4382683 | owner //Alice, fee to //Charlie: contract tests only |
 | v4 (test, mocks) | `0x152d49c74fbd149aa93e52078f0330a6a8b51735` | 4382684 | as above, on the v3 test mocks |
 | v3 (old, withdraw only) | `0xab0bf1a419c1224395e184e62f13b12895bd02d7` | 4343247 | as v2, tiered fee, post-checks, pause, min price |

@@ -1,0 +1,21 @@
+     market v5 0xd9da4cf1878b0ef72b3c87c7ed000fb93ed36978, legacy ["0x18b7116d0c15c1fffe55469bc163a304f702e044"], vrcifee-hssjdv owned by Alice
+PASS O1 the app treats v4 as the older marketplace: ["0x18b7116d0c15c1fffe55469bc163a304f702e044"]
+PASS O2 Alice on v4: 0 open; preparing a withdraw says "Nothing of yours is open there any more. Refresh the page."
+PASS O2 Bob on v4: 0 open; preparing a withdraw says "Nothing of yours is open there any more. Refresh the page."
+PASS V1 Alice lists vrcifee-hssjdv for 1.00 USDC on v5 (final in block 4467389) 
+PASS V1 Alice lists vrcifee-hssjdv for 1.00 USDC on v5: app after-checks 3/3 ok: Listing #0 is on the marketplace; Listing is valid; Service fee as shown
+     listing review: [["Name","vrcifee-hssjdv.paseo"],["Currency","USDC"],["You receive","1.00 USDC"],["Buyer pays","1.20 USDC (incl. service fee 0.20 USDC)"],["Until","18/12/2026, 22:28:40"],["Permission","marketplace 0xd9DA4cF1878B0eF72B3C87c7ed000FB93eD36978 may transfer this one name when it sells"]]
+PASS V1b listing #0 visible, fee 0.200000 (expect 0.2)
+PASS V2 Bob buys it (final in block 4467404) 
+PASS V2 Bob buys it: app after-checks 4/4 ok: Name belongs to the buyer; Name points to the buyer; Old sale note removed; Spending limit still covers your open offers
+PASS V2b name→Bob, Alice +1.000000, Fees (Koen) +0.200000, Bob −1.200000
+PASS V3 Alice offers 1.00 USDC on vrcifee-hssjdv (now Bob's) (final in block 4467418) 
+PASS V3 Alice offers 1.00 USDC on vrcifee-hssjdv (now Bob's): app after-checks 4/4 ok: Offer #1 is on the marketplace; Service fee as shown; Locked amount as shown; Spending limit covers your open offers
+     offer review: [["Name","vrcifee-hssjdv.paseo"],["Currency","USDC"],["Your offer · to the owner","1.00 USDC"],["Service fee","0.20 USDC"],["You pay if accepted","1.20 USDC"],["Locked now · name deposit","10 PAS"],["Locked now · total","10 PAS (back if you withdraw; the split may change by the time the offer is accepted)"],["USDC spending limit for","Decentralised Domains (0xd9DA4cF1878B0eF72B3C87c7ed000FB93eD36978)"],["Limit now","0.00 USDC"],["Limit set to","1.20 USDC"],["Taken now","0.00 USDC"],["Can be taken later","1.20 USDC (your open offers, only when accepted)"]]
+PASS V3b offer #1 in Bob's inbox, fee 0.200000
+PASS V4 Bob accepts Alice's offer (final in block 4467430) 
+PASS V4 Bob accepts Alice's offer: app after-checks 3/3 ok: Name belongs to the buyer; Name points to the buyer; Old sale note removed
+PASS V4b name back with Alice, Fees +0.200000
+PASS V5 spending limits left: Alice 0.000000, Bob 0.000000 (expect 0)
+     duration 109 s
+16 PASS, 0 FAIL
