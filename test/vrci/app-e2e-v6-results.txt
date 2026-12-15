@@ -1,0 +1,31 @@
+     market v6 0xb583321c131421913598eaef195e33a0945c90c0, legacy ["0xd9da4cf1878b0ef72b3c87c7ed000fb93ed36978","0x18b7116d0c15c1fffe55469bc163a304f702e044"], vrcifee-hssjdv owned by Alice
+PASS O0 the app uses v6: 0xb583321c131421913598eaef195e33a0945c90c0
+PASS O1 the app treats v5 and v4 as older marketplaces: ["0xd9da4cf1878b0ef72b3c87c7ed000fb93ed36978","0x18b7116d0c15c1fffe55469bc163a304f702e044"]
+PASS O2 older 0xd9da4cf1878b0ef72b3c87c7ed000fb93ed36978: 0 open, owner Koen (Contracts), running
+PASS O2 older 0x18b7116d0c15c1fffe55469bc163a304f702e044: 0 open, owner Koen (Contracts), running
+PASS O3 Alice on 0xd9da: 0 open; preparing a withdraw says "Nothing of yours is open there any more. Refresh the page."
+PASS O3 Alice on 0x18b7: 0 open; preparing a withdraw says "Nothing of yours is open there any more. Refresh the page."
+PASS O3 Bob on 0xd9da: 0 open; preparing a withdraw says "Nothing of yours is open there any more. Refresh the page."
+PASS O3 Bob on 0x18b7: 0 open; preparing a withdraw says "Nothing of yours is open there any more. Refresh the page."
+PASS O4 Alice may not pause v5 (owner Koen): "Only the owner of that older marketplace can do this. Nothing was signed."
+PASS O5 the pause builder refuses the current v6: "This is not an older marketplace of this app."
+PASS V1 Alice lists vrcifee-hssjdv for 1.00 USDC on v6 (final in block 4470194) 
+PASS V1 Alice lists vrcifee-hssjdv for 1.00 USDC on v6: app after-checks 3/3 ok: Listing #0 is on the marketplace; Listing is valid; Service fee as shown
+     listing review: [["Name","vrcifee-hssjdv.paseo"],["Currency","USDC"],["You receive","1.00 USDC"],["Buyer pays","1.20 USDC (incl. service fee 0.20 USDC)"],["Until","19/12/2026, 00:02:35"],["Permission","marketplace 0xb583321c131421913598EAEF195e33a0945c90C0 may transfer this one name when it sells"]]
+PASS V1b listing #0 visible, fee 0.200000 (expect 0.2)
+PASS N7a listing #0 remembers fee address 0x39d2e724D3CD75C5034e1894ffd678b97CdfBDF1 (expect Koen's Fees)
+PASS V2 Bob buys it (final in block 4470210) 
+PASS V2 Bob buys it: app after-checks 4/4 ok: Name belongs to the buyer; Name points to the buyer; Old sale note removed; Spending limit still covers your open offers
+PASS V2b name→Bob, Alice +1.000000, Fees (Koen) +0.200000, Bob −1.200000
+PASS V3 Alice offers 1.00 USDC on vrcifee-hssjdv (now Bob's) (final in block 4470224) 
+PASS V3 Alice offers 1.00 USDC on vrcifee-hssjdv (now Bob's): app after-checks 4/4 ok: Offer #1 is on the marketplace; Service fee as shown; Locked amount as shown; Spending limit covers your open offers
+     offer review: [["Name","vrcifee-hssjdv.paseo"],["Currency","USDC"],["Your offer · to the owner","1.00 USDC"],["Service fee","0.20 USDC"],["You pay if accepted","1.20 USDC"],["Locked now · name deposit","10 PAS"],["Locked now · total","10 PAS (back if you withdraw; the split may change by the time the offer is accepted)"],["USDC spending limit for","Decentralised Domains (0xb583321c131421913598EAEF195e33a0945c90C0)"],["Limit now","0.00 USDC"],["Limit set to","1.20 USDC"],["Taken now","0.00 USDC"],["Can be taken later","1.20 USDC (your open offers, only when accepted)"]]
+PASS V3b offer #1 in Bob's inbox, fee 0.200000
+PASS N7b offer #1 remembers fee address 0x39d2e724D3CD75C5034e1894ffd678b97CdfBDF1
+PASS V4 Bob accepts Alice's offer (final in block 4470238) 
+PASS V4 Bob accepts Alice's offer: app after-checks 3/3 ok: Name belongs to the buyer; Name points to the buyer; Old sale note removed
+PASS V4b name back with Alice, Fees +0.200000
+PASS N7c after acceptance the stored fee address is cleared: 0x0000000000000000000000000000000000000000
+PASS V5 spending limits left: Alice 0.000000, Bob 0.000000 (expect 0)
+     duration 124 s
+26 PASS, 0 FAIL

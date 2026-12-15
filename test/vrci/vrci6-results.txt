@@ -1,0 +1,88 @@
+PASS A1 getFeeSchedule returns the 5 deployed tiers (20/10/5/2.5/1%)
+PASS A2 feeFor(0.000001 USDC) = 0.000000 (expected 0.000000, 0.00% effective)
+PASS A2 feeFor(1.000000 USDC) = 0.200000 (expected 0.200000, 20.00% effective)
+PASS A2 feeFor(1000.000000 USDC) = 200.000000 (expected 200.000000, 20.00% effective)
+PASS A2 feeFor(10000.000000 USDC) = 2000.000000 (expected 2000.000000, 20.00% effective)
+PASS A2 feeFor(10000.000001 USDC) = 2000.000000 (expected 2000.000000, 19.99% effective)
+PASS A2 feeFor(100000.000000 USDC) = 11000.000000 (expected 11000.000000, 11.00% effective)
+PASS A2 feeFor(1000000.000000 USDC) = 56000.000000 (expected 56000.000000, 5.60% effective)
+PASS A2 feeFor(10000000.000000 USDC) = 281000.000000 (expected 281000.000000, 2.81% effective)
+PASS A2 feeFor(50000000.000000 USDC) = 681000.000000 (expected 681000.000000, 1.36% effective)
+PASS A2 feeFor(3.4028236692093845e+32 USDC) = 3.4028236692093847e+30 (expected 3.4028236692093847e+30, 1.00% effective)
+PASS A3 setFeeSchedule refused: empty schedule → InvalidFee([])
+PASS A3 setFeeSchedule refused: 9 tiers → InvalidFee([])
+PASS A3 setFeeSchedule refused: last tier not open-ended → InvalidFee([])
+PASS A3 setFeeSchedule refused: rate goes up → InvalidFee([])
+PASS A3 setFeeSchedule refused: upTo not rising → InvalidFee([])
+PASS A3 setFeeSchedule refused: rate above 25% → InvalidFee([])
+PASS A3 setFeeSchedule refused: upTo zero → InvalidFee([])
+PASS A4 a flat 25% schedule is accepted (dry run, the maximum)
+PASS A5 non-owner cannot change the schedule → Error(["Ownable: caller is not the owner"])
+PASS A6 setMinPrice(0) refused → InvalidPrice([])
+PASS A7 non-owner cannot pause → Error(["Ownable: caller is not the owner"])
+PASS A8 renounceOwnership disabled → RenounceDisabled([])
+PASS A9 fee recipient 0 refused → InvalidFee([])
+PASS B0 Alice owns vrcifee-hssjdv and vrcifee-inekvb
+PASS B1 price below minPrice refused → InvalidPrice([])
+PASS B2 listing at 2 USDC with maxFee 0.399999 (fee is 0.40) refused → FeeTooHigh(["400000","399999"])
+PASS B3 listing stored with fee 0.40 and valid
+PASS B4 bid signed for fee 0.40 refused after the owner raised it to 0.50 → FeeTooHigh(["500000","400000"])
+PASS B5 the open listing keeps its fee 0.40
+PASS B6 listing in a stopped currency shows as not valid
+PASS B7 buying it refused → InvalidCurrency([])
+PASS B8 new request in it refused → InvalidCurrency([])
+PASS B9 listing valid again
+PASS B10 buying with the wrong native value refused → InvalidDeposit(["10000000000000000000","9999999999900000000"])
+PASS B11 listing sale: seller +2 USDC and exactly the deposit, fee 0.40 to recipient, buyer -2.4 USDC, deposit position now Bob's, market keeps nothing
+PASS B12 offer stores fee 0.60 and holds the deposit
+PASS B13 offer sale: seller +3 USDC and ~the deposit, fee 0.60, bidder -3.6 USDC, deposit position back to Alice, market empty
+PASS B14 accepting an offer in a stopped currency refused → InvalidCurrency([])
+PASS B15 cancel works; the held deposit left the market back to Bob
+PASS B16 invariant real market: market native 0.0000 PAS == sum of held 0.0000 PAS (3 requests)
+PASS C1 nativeDueFor = 1 PAS deposit + 0.5 PAS transfer fee
+PASS C2 paying only the deposit (no transfer fee) refused → InvalidDeposit(["1500000000000000000","1000000000000000000"])
+PASS C3 listing sale with transfer fee: seller +1 PAS exactly, registrar +0.5 PAS, +1 USDC, fee 0.20, no clear (records stay, as on dotNS today)
+PASS C4 offer without the transfer fee in value refused → InvalidDeposit(["1500000000000000000","1000000000000000000"])
+PASS C5 offer not valid when the transfer fee rises above what it holds
+PASS C6 accepting it refused → InvalidDeposit(["1800000000000000000","1500000000000000000"])
+PASS C7 offer valid again
+PASS C8 offer sale: bidder gets the 0.3 PAS left over back, registrar +0.2, market −1.5, seller +1 USDC, fee 0.20, records cleared
+PASS C9 listing a soulbound name refused → Soulbound(["179737134531103"])
+PASS C10 bidding on a soulbound name refused → Soulbound(["179737134531103"])
+PASS C11 listing not valid once the name is soulbound
+PASS C12 buying it refused with the same error as on creation (v5, N5) → Soulbound(["179737134531103"])
+PASS C13 sale where the deposit does not move to the buyer refused → DepositNotMoved(["179737134531103"])
+PASS C14 sale where the name does not move refused → TransferNotDone(["179737134531103"])
+PASS C15 listing not valid when the deposit is not native
+PASS C16 buying it refused → UnsupportedDeposit(["179737134531103"])
+PASS C17 bidding on it refused → UnsupportedDeposit(["179737134531103"])
+PASS C18 price so high the fee does not fit refused (FeeTooHigh before SafeCast) → FeeTooHigh(["3402823669209384634633746255317682114","79228162514264337593543950335"])
+PASS C19 gas trick: 20 limited dry runs fail, 1 succeed, 0 succeed without paying for the clear (must be 0)
+PASS C20 sale with enough gas clears the records
+PASS C21 invariant mock market: market native 0.0000 PAS == sum of held 0.0000 PAS (3 requests)
+PASS D0 offer on name 5 valid
+PASS D1 transferFeeOf refused when the quote fails with an error → TransferFeeUnknown(["179737141539954"])
+PASS D2 offer shows as not valid while the quote is broken; listing still listed (its fee depends on the buyer, checked on acceptance)
+PASS D3 buying it refused (paying only the deposit) → TransferFeeUnknown(["179737141539954"])
+PASS D4 buying it refused (paying deposit + fee) → TransferFeeUnknown(["179737141539954"])
+PASS D5 bidding while the quote is broken refused → TransferFeeUnknown(["179737141539955"])
+PASS D6 buying with only the deposit while the quote runs out of gas refused → Error(["wrong fee"])
+PASS D7 paying deposit + real fee is refused too (the market sends 0 to dotNS) → InvalidDeposit(["1000000000000000000","1100000000000000000"])
+PASS D8 missing quote function reads as fee 0; nativeDueFor = deposit only
+PASS D9 normal quote 0.1 PAS; listing valid again
+PASS D10 buying a name that became soulbound refused with Soulbound (N5) → Soulbound(["179737141539954"])
+PASS D11 sale after the checks: seller +1 PAS +1 USDC, registrar +0.1 PAS, fee 0.20
+PASS D12 invariant mock market: market native 0.0000 PAS == sum of held 0.0000 PAS (5 requests)
+PASS E0 fee recipient at start is Charlie
+PASS E1 listing and offer store Charlie as their fee recipient
+PASS E2 only the owner can change the fee recipient → Error(["Ownable: caller is not the owner"])
+PASS E3 new recipient Bob; the open listing and offer still say Charlie
+PASS E4 a new listing stores Bob
+PASS E5 old listing: fee 0.20 to Charlie (Charlie +200000, Alice +1000000, Bob -1200000)
+PASS E6 old offer: fee 0.20 to Charlie (Charlie +200000, Alice +1000000, Bob -1200000)
+PASS E7 new listing: fee 0.20 to Bob (Bob pays 1.20, gets 0.20 back as recipient; Charlie +0)
+PASS E8 stored recipients are removed after the sale
+PASS E9 stored recipient removed on cancel
+PASS E10 a request without a fee stores no recipient
+PASS E11 sale without a fee: only the price moves
+PASS E12 invariant mock market: market native 0.0000 PAS == sum of held 0.0000 PAS (18 requests)

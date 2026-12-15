@@ -68,6 +68,8 @@ interface IDotnsNameEscrow {
  *   acceptance, same error as on creation).
  * - v5: when dotNS can not quote its transfer fee because of an error (not because the function is
  *   missing), the sale stops instead of reading the fee as 0.
+ * - v6: each request stores the fee recipient of the moment it was created. A later change of the
+ *   fee recipient only applies to new requests, so open requests always pay where they said they would.
  *
  * For an offer the market holds the native part until the offer is accepted (then it goes to the
  * seller and to dotNS, any surplus back to the bidder) or cancelled (then all of it goes back to the
@@ -76,8 +78,8 @@ interface IDotnsNameEscrow {
  * A name has at most one live listing: a new listing replaces the older ones, and a listing needs a
  * per-name approval (which dotNS clears on every transfer). Old listings can therefore not come back.
  *
- * No upgrade function. The owner can change the fee schedule and minimum price (for new requests),
- * the fee recipient and the allowed currencies, and can pause new requests and acceptances.
+ * No upgrade function. The owner can change the fee schedule, the minimum price and the fee recipient
+ * (all three for new requests only) and the allowed currencies, and can pause new requests and acceptances.
  * Cancelling always works. The owner can never move names or funds of users.
  */
 contract DotnsMarket is Ownable2Step, ReentrancyGuard {
@@ -140,6 +142,8 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
   mapping(address => uint256) public invalidBeforeId;
   /// The newest listing of a name. Only that listing can be bought.
   mapping(uint256 => uint256) public latestListing;
+  /// v6: where the fee of an open request goes, fixed when the request is created (only set when the fee is above 0).
+  mapping(uint256 => address) internal _requestFeeRecipient;
   uint256 private _nextRequestId;
 
   //
@@ -234,7 +238,7 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
     _transferOwnership(owner_);
   }
 
-  /// Set where the service fee goes. Also applies to open requests (their fee amount stays the same).
+  /// Set where the service fee of new requests goes. Open requests keep the recipient they were created with (v6).
   function setFeeRecipient(address recipient) external onlyOwner {
     _setFeeRecipient(recipient);
   }
@@ -386,6 +390,9 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
       price: params.price,
       held: SafeCast.toUint128(held)
     });
+    if (fee > 0) {
+      _requestFeeRecipient[requestId] = feeRecipient;
+    }
 
     emit RequestCreated(
       requestId, msg.sender, params.tokenId, params.isListing, params.currency, params.price, params.expiry, fee, held
@@ -453,12 +460,14 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
     }
 
     // Effects before interactions
+    address feeTo = _requestFeeRecipient[requestId];
     delete _requests[requestId];
+    delete _requestFeeRecipient[requestId];
 
     // Token part: the seller receives the full price, the buyer pays the fee on top.
     TransferHelper.safeTransferFrom(request.currency, buyer, seller, request.price);
     if (request.fee > 0) {
-      TransferHelper.safeTransferFrom(request.currency, buyer, feeRecipient, request.fee);
+      TransferHelper.safeTransferFrom(request.currency, buyer, feeTo, request.fee);
     }
     // Native part: the deposit refund goes to the seller.
     if (deposit > 0) {
@@ -508,6 +517,7 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
       revert InvalidRequestId(requestId);
     }
     delete _requests[requestId];
+    delete _requestFeeRecipient[requestId];
     if (request.held > 0) {
       TransferHelper.safeTransferETH(request.creator, request.held);
     }
@@ -523,6 +533,11 @@ contract DotnsMarket is Ownable2Step, ReentrancyGuard {
   //
   // Views
   //
+
+  /// v6: where the service fee of this open request goes when it is accepted (zero when it has no fee or is gone).
+  function feeRecipientOf(uint256 requestId) external view returns (address) {
+    return _requestFeeRecipient[requestId];
+  }
 
   function nextRequestId() external view returns (uint256) {
     return _nextRequestId;

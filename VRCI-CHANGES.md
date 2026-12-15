@@ -112,8 +112,8 @@ Repair round after the AI audit of v4 (`audit-v4-06182f5-8040c70.md`). No change
 3. **Listing validity without a quote.** Real dotNS reverts on a quote to `address(0)`, so `isRequestValid` no
    longer quotes for listings; the fee depends on the buyer and is checked at acceptance.
 
-N7 (fee recipient per order): the owner chose to keep the current rule (decision 15 Dec 2026). A new fee address
-also applies to open requests; the owner key is the trust point until a multisig takes over.
+N7 (fee recipient per order): first kept as it was (decision 15 Dec 2026), then built in v6 on the owner's request
+the same day.
 11319 bytes runtime code. Deployed code of the app instance verified equal to this source (only the immutables
 registrar, name escrow and registry differ): `test/vrci/codecheck5.mts`.
 
@@ -127,11 +127,41 @@ Results: `test/vrci/vrci5-results.txt`, 75 contract tests (incl. part D for N4/N
 `test/vrci/app-e2e-v5-results.txt`, 16 app checks against the app instance (listing, buy, offer, accept, fee to the
 VRCI Fees address, v4 as the older marketplace), all pass. v4 had no open requests when v5 came.
 
+## v6 (15 Dec 2026)
+
+One change after v5, on the owner's request (15 Dec 2026). No change to the cost rule or the fee schedule.
+
+1. **N7: fee recipient stored per request.** `createRequest` stores the fee recipient of that moment for every
+   request with a fee (`_requestFeeRecipient`, readable with `feeRecipientOf(requestId)`). `acceptRequest` pays the
+   fee to that stored address; cancel and accept delete it. A new `setFeeRecipient` only applies to new requests, so
+   someone who takes over the owner key can no longer redirect the fee of requests that are already open.
+   Trade-off: if the VRCI Fees address is lost, open requests keep paying it; the remedy is to withdraw and re-list.
+2. **ABI kept compatible.** The `Request` struct, `getRequest` and all events are unchanged; the stored address
+   lives in a separate mapping. The app reads the older versions (v5, v4) with the v6 ABI.
+
+11473 bytes runtime code. Deployed code of the app instance verified equal to this source (220 differing bytes,
+all in the immutables registrar, name escrow and registry): `test/vrci/codecheck6.mts`.
+
+| v6 instance | Address | Block |
+|---|---|---|
+| app (owner VRCI Contracts address, fee to VRCI Fees address) | `0xb583321c131421913598eaef195e33a0945c90c0` | 4468234 |
+| real dotNS (owner //Alice, fee //Charlie) | `0x180c51e3781f95b89884961d9ed9afbe42d6d0a4` | 4467974 |
+| mocks | `0xd050686758be9542996a95feb0601e082d74784d` | 4467974 |
+
+Results: `test/vrci/vrci6-results.txt`, 88 contract tests (A–D as v5, plus part E for N7: the stored address,
+a changed fee recipient, cancel and accept clean-up), all pass; `test/vrci/app-e2e-v6-results.txt`, 26 app checks
+against the app instance (listing, buy, offer, accept, `feeRecipientOf` = VRCI Fees address and cleared after
+acceptance, v5 and v4 as older marketplaces with 0 open requests, the pause builder for older versions), all pass.
+
+App: an owner-only "Older marketplace versions" block in Admin pauses or resumes v5/v4 (`setPaused`), so old
+requests cannot be accepted outside the app after a switch. Withdrawing keeps working while paused.
+
 ## Paseo test deployments
 
 | Version | Address | Block | Rule |
 |---|---|---|---|
-| v5 (current, app) | `0xd9da4cf1878b0ef72b3c87c7ed000fb93ed36978` | 4467346 | as v4, soulbound check at accept, strict transfer-fee quote; owner = VRCI Contracts address, fee to VRCI Fees address |
+| v6 (current, app) | `0xb583321c131421913598eaef195e33a0945c90c0` | 4468234 | as v5, fee recipient stored per request (N7); owner = VRCI Contracts address, fee to VRCI Fees address |
+| v5 (older, withdraw only) | `0xd9da4cf1878b0ef72b3c87c7ed000fb93ed36978` | 4467346 | as v4, soulbound check at accept, strict transfer-fee quote; owner = VRCI Contracts address, fee to VRCI Fees address |
 | v4 (older, withdraw only) | `0x18b7116d0c15c1fffe55469bc163a304f702e044` | 4382814 | as v3, signed `maxFee`, currency check at accept; owner = VRCI Contracts address, fee to VRCI Fees address |
 | v4 (test, real dotNS) | `0xd3fe65b6ef766cd146fc2ddbae274365c7d45215` | 4382683 | owner //Alice, fee to //Charlie: contract tests only |
 | v4 (test, mocks) | `0x152d49c74fbd149aa93e52078f0330a6a8b51735` | 4382684 | as above, on the v3 test mocks |
