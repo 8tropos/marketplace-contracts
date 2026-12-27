@@ -4,8 +4,8 @@
 It is derived from `contracts/SequenceMarket.sol` (upstream commit `26ed8e0`, Apache-2.0,
 audited by Quantstamp in 2023-12 and 2024-07). Upstream files are left untouched.
 
-Status: **v4, test version on Paseo only. Not audited by an independent human auditor. Do not use with real funds.**
-Internal review: `audits/vrci/audit-3-dotnsmarket-v3.md` (v4 changes: see "v4" below), earlier `audit-2-dotnsmarket-v2.md` (written by the builder, so not independent).
+Status: **v6, test version on Paseo only (see "v6" below). Reviewed by AI models of several companies in December 2026. Not audited by a human auditor. Do not use with real funds.**
+Internal review: `audits/vrci/audit-3-dotnsmarket-v3.md`, earlier `audit-2-dotnsmarket-v2.md` (written by the builder, so not independent).
 
 ## Cost rule (v3)
 
@@ -75,7 +75,8 @@ transfer, all-or-nothing settlement, only the creator can cancel, `invalidateReq
 - (v4) `maxFee` only limits the USDC service fee. The native part (deposit refund + dotNS transfer fee) is not covered
   by it: a listing buyer sends exactly `nativeDueFor` as `msg.value` (wrong value reverts); a bidder's held value is
   checked again at acceptance. Please review whether that is enough, or whether a separate native limit is needed.
-- (v4) Owner on Paseo is a single address. For a public version a multi-signature owner is still to be decided.
+- (27 Dec 2026) The owner on Paseo is now a pure proxy (DD-Admin) controlled by a 2-of-3 multisig; the fees go to a second
+  pure proxy (DD-Fees). The same setup, with new accounts, is planned for Polkadot.
 - **Buyer's address (app side, DM2-01).** The contract itself does not touch name records on dotNS 1.1.0. The app puts the
   record changes in the same `Utility.batch_all` as the sale, so they succeed or fail together:
   buy = `approve` → `acceptRequest` → (`setResolver` to DotnsResolver if the seller chose another resolver) →
@@ -160,7 +161,7 @@ requests cannot be accepted outside the app after a switch. Withdrawing keeps wo
 
 | Version | Address | Block | Rule |
 |---|---|---|---|
-| v6 (current, app) | `0xb583321c131421913598eaef195e33a0945c90c0` | 4468234 | as v5, fee recipient stored per request (N7); owner = VRCI Contracts address, fee to VRCI Fees address |
+| v6 (current, app) | `0xb583321c131421913598eaef195e33a0945c90c0` | 4468234 | as v5, fee recipient stored per request (N7); deployed with VRCI Contracts as owner and VRCI Fees as fee address, since 27 Dec 2026 DD-Admin and DD-Fees (pure proxies of the 2-of-3 multisig) |
 | v5 (older, withdraw only) | `0xd9da4cf1878b0ef72b3c87c7ed000fb93ed36978` | 4467346 | as v4, soulbound check at accept, strict transfer-fee quote; owner = VRCI Contracts address, fee to VRCI Fees address |
 | v4 (older, withdraw only) | `0x18b7116d0c15c1fffe55469bc163a304f702e044` | 4382814 | as v3, signed `maxFee`, currency check at accept; owner = VRCI Contracts address, fee to VRCI Fees address |
 | v4 (test, real dotNS) | `0xd3fe65b6ef766cd146fc2ddbae274365c7d45215` | 4382683 | owner //Alice, fee to //Charlie: contract tests only |
