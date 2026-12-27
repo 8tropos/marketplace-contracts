@@ -69,7 +69,9 @@ transfer, all-or-nothing settlement, only the creator can cancel, `invalidateReq
   (1 planck = 1e8 wei); the USDC precompile (asset 1337, 6 decimals) is the payment currency.
 - Storage deposits (pallet-revive) are charged to the caller that creates storage and refunded to the
   caller that frees it (about 0.10 PAS to the acceptor).
-- Untested on the real dotNS (dotNS 1.1.0 on Paseo lacks `clear`; test accounts pay no transfer fee), but tested with mocks (`contracts/vrci/mocks/DotnsMocks.sol`): transfer fee, soulbound, `clear`, gas trick, deposit not moving.
+- `clear` on the real dotNS: Paseo now runs dotNS 2.0.1, and a sale there clears the seller's records (`recordsCleared` = true in
+  `RequestAccepted`; website link and text record empty after the sale, 27 Dec 2026). Polkadot still runs 1.1.0, which lacks `clear`.
+- Untested on the real dotNS: a transfer fee (test accounts pay none) and soulbound names. Tested with mocks (`contracts/vrci/mocks/DotnsMocks.sol`): transfer fee, soulbound, `clear`, gas trick, deposit not moving.
 - The gas check in `_tryClear` relies on the 63/64 rule; please confirm it holds in pallet-revive (DM3-05).
 - The owner can change the fee schedule (within the limits) and pause; open requests keep their fee, cancel always works (DM3-01, DM3-02).
 - (v4) `maxFee` only limits the USDC service fee. The native part (deposit refund + dotNS transfer fee) is not covered
