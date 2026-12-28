@@ -1,0 +1,69 @@
+PASS the test contract is empty, belongs to the test DD-Admin, and Alice and Charlie can change it
+PASS the contract, set by Bob: NotManager
+PASS the contract, setCode by Bob: NotManager
+PASS the contract, setManagers by Bob: NotOwner
+PASS the contract, transferOwnership by Bob: NotOwner
+PASS the contract, acceptOwnership by Bob: NotPendingOwner
+PASS the contract, setManagers by Alice: NotOwner
+PASS the contract, transferOwnership by Alice: NotOwner
+PASS the contract, acceptOwnership by Alice: NotPendingOwner
+PASS the contract, set by Alice: TooHigh
+PASS the contract, set by Alice: ZeroAccount
+PASS the contract, set by Alice: BadBatch
+PASS the contract, set by Alice: BadBatch
+PASS the contract, set by Alice: BadBatch
+PASS the contract, setCode by Alice: TooHigh
+PASS the contract, setCode by Alice: UnknownCode
+PASS the contract, setCode by Alice: UnknownCode
+PASS the contract, redeem by Bob: UnknownCode
+PASS the contract, redeem by Bob: BadBatch
+PASS the contract, redeem by Bob: BadBatch
+PASS the contract, setManagers by DD-Admin: TwiceManager
+PASS the contract, setManagers by DD-Admin: ZeroAccount
+PASS the contract, setManagers by DD-Admin: BadBatch
+PASS Bob gives himself 100%: This account cannot change the discounts. Nothing was signed.
+PASS Bob makes a code: This account cannot change the discounts. Nothing was signed.
+PASS 101%: A discount is between 0% and 100%. Nothing was signed.
+PASS a screen that is out of date: This wallet has 0% discount now, not 5%. Open the list again. Nothing was signed.
+PASS a code that ended already: Choose an end that is still to come. Nothing was signed.
+PASS a code of 0%: A code of 0% gives no discount. Nothing was signed.
+PASS Alice alone changes who can sign: Only the multisig decides who can change the discounts. Nothing was signed.
+PASS Charlie from 0% to 100% (Alice, block 5003639)  Discount is 100%
+PASS Bob from 0% to 12.5% (Charlie, block 5003654)  Discount is 12.5%
+PASS Bob from 12.5% to 20% (Alice, block 5003669)  Discount is 20%
+PASS Charlie from 100% to 0% (Charlie, block 5003685)  Discount removed
+PASS left: [{"address":"14E5nqKAp3oAJcmzgZhUD2RcptBeUBScxKHgJKU4HPNcKVf3","bps":2000}]
+PASS code TEST-A: 100% (Alice, block 5003699)  The code works
+PASS code TEST-B: 25%, until 29 Dec 2026, 10:10, for 100 names in total (Charlie, block 5003714)  The code works
+PASS the same code again, in small letters: This code exists already. Nothing was signed.
+PASS a code changed on another screen: This code was changed by somebody else. Open the list again. Nothing was signed.
+PASS code TEST-C: 1% (Alice, block 5003730)  The code works
+PASS code TEST-A: removed (Alice, block 5003744)  The code is gone
+PASS code TEST-B: 50%, until 29 Dec 2026, 10:10, for 100 names in total (Alice, block 5003759)  The code works
+PASS codes left: [{"id":"0xd8f2f92fb9ce7fdbb937251fb0d855177adf2ad1c7f4cd05724ba9b00a1aebb1","bps":5000,"endsAt":1798535434,"maxNames":100,"used":0},{"id":"0x6651a6189bf02bb4253bfba0ef1488237863336b4bfce232c729f1ea12972c21","bps":100,"endsAt":0,"maxNames":0,"used":0}]
+
+== Bob joins, Charlie leaves
+review: [["Account 1","15oF4uVJwmo4TdGW7VfQxNLavjCXviqxT9S1MgbjMNHr6Sp5"],["Account 2","14E5nqKAp3oAJcmzgZhUD2RcptBeUBScxKHgJKU4HPNcKVf3"]]
+PASS Alice opened the proposal (block 5003775) 
+PASS the app's checks after opening
+PASS Charlie reads the call back from the chain: ["As 13zv6JtWDrL9VNE8vEyMVkJ1xj7WpYNZ4nP2zJjVfYCxE8jw:","  Only these accounts can change the discounts: 15oF4uVJwmo4TdGW7VfQxNLavjCXviqxT9S1MgbjMNHr6Sp5, 14E5nqKAp3oAJcmzgZhUD2RcptBeUBScxKHgJKU4HPNcKVf3"]
+PASS Charlie approved last (block 5003790) 
+PASS the app's checks after the run: [{"label":"The multisig ran the action","ok":true},{"label":"The action worked","ok":true}]
+PASS Charlie, no longer a member: This account cannot change the discounts. Nothing was signed.
+PASS the contract, set by Charlie: NotManager
+PASS Bob from 20% to 0% (Bob, block 5003804)  Discount removed
+
+== Back to Alice and Charlie
+review: [["Account 1","15oF4uVJwmo4TdGW7VfQxNLavjCXviqxT9S1MgbjMNHr6Sp5"],["Account 2","14Gjs1TD93gnwEBfDMHoCgsuf1s2TVKUP6Z1qKmAZnZ8cW5q"]]
+PASS Alice opened the proposal (block 5003820) 
+PASS the app's checks after opening
+PASS Charlie reads the call back from the chain: ["As 13zv6JtWDrL9VNE8vEyMVkJ1xj7WpYNZ4nP2zJjVfYCxE8jw:","  Only these accounts can change the discounts: 15oF4uVJwmo4TdGW7VfQxNLavjCXviqxT9S1MgbjMNHr6Sp5, 14Gjs1TD93gnwEBfDMHoCgsuf1s2TVKUP6Z1qKmAZnZ8cW5q"]
+PASS Charlie approved last (block 5003835) 
+PASS the app's checks after the run: [{"label":"The multisig ran the action","ok":true},{"label":"The action worked","ok":true}]
+PASS code TEST-B: removed (Charlie, block 5003849)  The code is gone
+PASS code TEST-C: removed (Charlie, block 5003865)  The code is gone
+PASS everything is as it was
+PASS no contract at the address: the wallet discount: Your discount could not be read, so the service fee is not sure. Nothing was signed. Try again.
+PASS no contract at the address: a code: The discount code could not be read. Nothing was signed. Try again.
+
+61 passed, 0 failed

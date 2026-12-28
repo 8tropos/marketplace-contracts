@@ -1,0 +1,11 @@
+PASS clean up code 0x5e929157 (Alice, block 5004159)  The code is gone
+PASS the test contract is empty, belongs to the test DD-Admin, and Alice and Charlie can change it
+Charlie: 42.6327259765 PAS, 9955.2 dotUSD
+PASS step 1 for ddkortingtkmzmj.paseo (Charlie, block 5004172)  
+PASS code TEST-END: 50%, until 28 Dec 2026, 10:27 (Alice, block 5004188)  The code works
+PASS TEST-END works: 10 dotUSD
+PASS step 2 with TEST-END can be signed
+PASS the old quote with the ended code: This discount code has ended. (CodeEnded)
+PASS code TEST-END: removed (Alice, block 5004219)  The code is gone
+
+8 passed, 0 failed

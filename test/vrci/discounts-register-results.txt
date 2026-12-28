@@ -1,0 +1,40 @@
+PASS the test contract is empty, belongs to the test DD-Admin, and Alice and Charlie can change it
+PASS Alice sends Charlie 30 PAS
+Charlie: 42.7219825996 PAS, 9985.2 dotUSD
+PASS free: ddkortingxzogxu, ddkortingxvxsyh, ddkortingaxqxpy
+PASS step 1 for the three names (Charlie, block 5003892)  
+PASS Charlie from 0% to 10% (Alice, block 5003905)  Discount is 10%
+PASS code TEST-25: 25%, for 2 names in total (Alice, block 5003918)  The code works
+PASS code TEST-05: 5% (Alice, block 5003932)  The code works
+PASS without a code Charlie pays 18 dotUSD
+PASS with TEST-25 Charlie pays 15 dotUSD, not 13.50
+PASS TEST-05: Your wallet already has the same discount or more, so the code is not used.
+PASS NO-SUCH-CODE: This code does not exist.
+PASS three names: This code works for only 2 more names. Register fewer names at once.
+PASS Bob can use the code too
+PASS a fee that does not follow from the discount: The service fee could not be computed. Nothing was signed.
+PASS no quote at all: Choose how to pay the service fee.
+PASS a higher discount than the code gives: This discount code was changed or removed. (CodeChanged(2500))
+PASS ddkortingxzogxu and ddkortingxvxsyh with TEST-25 (Charlie, block 5003945)  
+PASS DD-Fees received exactly 2 × 15 dotUSD
+PASS the code was used for 2 names
+PASS the code is used up
+PASS the old quote with the used-up code: This discount code has been used up. (CodeFull(0))
+PASS code TEST-END: 50%, until 28 Dec 2026, 10:20 (Alice, block 5003959)  The code works
+PASS TEST-END worked and has ended
+FAIL the old quote with the ended code: was not refused
+PASS code TEST-FREE: 100% (Alice, block 5003989)  The code works
+PASS step 2 shows a fee of 0
+PASS ddkortingaxqxpy with TEST-FREE (Charlie, block 5004004)  
+PASS no stablecoin moved
+PASS the code was used for 1 name
+PASS the three names belong to Charlie
+PASS Charlie from 10% to 0% (Alice, block 5004020)  Discount removed
+PASS remove code 0x5a806492 (Alice, block 5004035)  The code is gone
+PASS remove code 0x5e929157 (Alice, block 5004049)  The code is gone
+PASS remove code 0x3a54623d (Alice, block 5004065)  The code is gone
+PASS remove code 0x4065032a (Alice, block 5004080)  The code is gone
+PASS the old quote with the removed code: This discount code was changed or removed. (UnknownCode)
+PASS Charlie pays 20 again
+
+36 passed, 1 failed

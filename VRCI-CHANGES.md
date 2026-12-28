@@ -181,22 +181,30 @@ USDC `0x0000053900000000000000000000000001200000`, the fee schedule above to dev
 (placeholder for the VRCI address), min price 1 USDC. Compiler: solc 0.8.19, via-IR, optimizer 200 runs,
 EVM version paris. 11096 bytes runtime code; deployed code verified equal to this source (only the immutables differ).
 
-## DiscountList (28 Dec 2026)
+## Discounts (28 Dec 2026)
 
-`contracts/vrci/DiscountList.sol` is a small, separate contract. DotnsMarket v6 does not change and does not know it.
+`contracts/vrci/Discounts.sol` is a small, separate contract. DotnsMarket v6 does not change and does not know it.
 
-- A public list: Polkadot public key (32 bytes) and a discount in basis points (0.01% to 100%) on the VRCI registration fee.
-- One account keeps the list (`set`, at most 50 accounts at once, 0 takes an account off). Handover in two steps.
+- Wallets: Polkadot public key (32 bytes) and a discount in basis points (0.01% to 100%) on the VRCI registration fee.
+- Codes: only a hash, with a discount, an optional last moment and an optional number of names. `redeem` sits in the same
+  `batch_all` as the registration and reverts when the code is used up, over, changed or gone.
+- Managers: every member of the multisig changes wallets and codes with one signature. Only the owner (DD-Admin) replaces
+  the list of managers. Handover of the ownership in two steps.
 - No money, no calls to other contracts, no upgrade. The app reads it and lowers its own fee.
 - Not seen by the auditors of 27 December 2026.
 
-| Instance on Paseo | Address | Block | Owner |
-|---|---|---|---|
-| app | `0x94b9cce5c6980f9fa406a782461d6aec1e7e9ccb` | 4987056 | VRCI Global Alice |
-| test | `0xfd89bd349dee5e6dcce3aaf2dff993722984fb88` | 4987040 | dev account //Alice |
+| Instance on Paseo | Address | Block | Owner | Managers |
+|---|---|---|---|---|
+| app | `0xf053c6fc63fa07fd06425f4ca9d0345afc1e3b1e` | 5004282 | DD-Admin of VRCI | the three members |
+| test | `0x9b90d3dcaa864982a76c4606c5c57a8bb0b54b64` | see results | test DD-Admin | dev accounts //Alice, //Charlie |
 
-Compiled with `test/vrci/compile-discount.cjs` (solc 0.8.19, 2347 bytes runtime code). Tests: `test/vrci/discount-register-results.txt`
-and `test/vrci/discount-list-results.txt`; the script is `scripts/paseo/discount-flow.mts` in the app repository.
+Compiled with `test/vrci/compile-discount.cjs` (solc 0.8.19, 5595 bytes runtime code, keccak256
+`0xc7d2273cd93e55fa0545ffc33f886a75dcb5eb83e7a8513da44e455aaaf23057`). Tests: `test/vrci/discounts-*-results.txt`;
+the script is `scripts/paseo/discount-flow.mts` in the app repository. In the register run one line failed on a timing
+mistake of the script; that part was corrected and run again (`discounts-ended-results.txt`).
+
+The first design of that day, `history/DiscountList.sol` (one account keeps the list, no codes), is retired:
+`0x94b9cce5c6980f9fa406a782461d6aec1e7e9ccb` (app) and `0xfd89bd349dee5e6dcce3aaf2dff993722984fb88` (test).
 
 ## Test results
 
