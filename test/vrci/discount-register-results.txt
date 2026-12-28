@@ -1,0 +1,34 @@
+PASS the test list is empty and belongs to Alice
+Charlie: 32.7693231471 PAS, 10.105 USDC
+PASS the contract, set by Bob: NotOwner
+PASS the contract, transferOwnership by Bob: NotOwner
+PASS the contract, acceptOwnership by Bob: NotPendingOwner
+PASS the contract, set by Alice: TooHigh
+PASS the contract, set by Alice: ZeroAccount
+PASS the contract, set by Alice: BadBatch
+PASS the contract, set by Alice: BadBatch
+PASS the contract, set by Alice: BadBatch
+PASS Bob gives himself 100%: Only the account that manages the discounts can do this. Nothing was signed.
+PASS 101%: A discount is between 0% and 100%. Nothing was signed.
+PASS a screen that is out of date: This wallet has 0% discount now, not 5%. Open the list again. Nothing was signed.
+PASS free: ddkortingxxvyxx, ddkortingxwxwvc
+PASS step 1 for both names (Charlie, block 4987435)  
+PASS Charlie gets 25% (Alice, block 4987448)  Discount is 25%
+PASS Charlie pays 15 dotUSD
+PASS Bob still pays 20
+PASS a fee that does not follow from the discount: The service fee could not be computed. Nothing was signed.
+PASS no quote at all: Choose how to pay the service fee.
+PASS ddkortingxxvyxx registered with 25% (Charlie, block 4987463)  
+PASS DD-Fees received exactly 15 dotUSD
+events of the registration contract: 0x3cafc9840d73ebb201c4ba9a644f117a6175b9481b314fae31485d257153b095
+PASS Charlie gets 100% (Alice, block 4987479)  Discount is 100%
+PASS Charlie pays nothing
+PASS step 2 shows a fee of 0 and the discount
+PASS ddkortingxwxwvc registered with 100% (Charlie, block 4987494)  
+PASS no stablecoin moved
+PASS both names belong to Charlie
+PASS Charlie off the list (Alice, block 4987508)  Discount removed
+PASS Charlie pays 20 again
+
+29 passed, 0 failed
+end 0

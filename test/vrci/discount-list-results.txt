@@ -1,0 +1,25 @@
+PASS clean up 14Gjs1TD93gnwEBfDMHoCgsuf1s2TVKUP6Z1qKmAZnZ8cW5q (Alice, block 4987236)  Discount removed
+PASS the test list is empty and belongs to Alice
+Charlie: 32.7693231471 PAS, 10.105 USDC
+PASS Charlie gets 100% (Alice, block 4987252)  Discount is 100%
+PASS Bob gets 12.5% (Alice, block 4987266)  Discount is 12.5%
+PASS Alice gets 1% (Alice, block 4987280)  Discount is 1%
+PASS Charlie off the list (Alice, block 4987295)  Discount removed
+PASS left: [{"address":"14E5nqKAp3oAJcmzgZhUD2RcptBeUBScxKHgJKU4HPNcKVf3","bps":1250},{"address":"15oF4uVJwmo4TdGW7VfQxNLavjCXviqxT9S1MgbjMNHr6Sp5","bps":100}]
+PASS Charlie pays 20 again
+PASS Alice hands the list to Bob (Alice, block 4987311)  14E5nq…NcKVf3 can accept
+PASS Bob before accepting: Only the account that manages the discounts can do this. Nothing was signed.
+PASS Alice stops the handover (Alice, block 4987325)  Handover stopped
+PASS Bob accepts too late: The discounts are not being handed to this account. Nothing was signed.
+PASS Alice hands it over again (Alice, block 4987340)  14E5nq…NcKVf3 can accept
+PASS Bob accepts (Bob, block 4987356)  You manage the discounts
+PASS Alice afterwards: Only the account that manages the discounts can do this. Nothing was signed.
+PASS Bob hands it back (Bob, block 4987370)  15oF4u…Hr6Sp5 can accept
+PASS Alice accepts (Alice, block 4987385)  You manage the discounts
+PASS Bob off the list (Alice, block 4987401)  Discount removed
+PASS Alice off the list (Alice, block 4987416)  Discount removed
+PASS the list is empty again
+PASS no contract at the address: Your discount could not be read, so the service fee is not sure. Nothing was signed. Try again.
+
+21 passed, 0 failed
+end

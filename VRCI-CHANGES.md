@@ -181,6 +181,23 @@ USDC `0x0000053900000000000000000000000001200000`, the fee schedule above to dev
 (placeholder for the VRCI address), min price 1 USDC. Compiler: solc 0.8.19, via-IR, optimizer 200 runs,
 EVM version paris. 11096 bytes runtime code; deployed code verified equal to this source (only the immutables differ).
 
+## DiscountList (28 Dec 2026)
+
+`contracts/vrci/DiscountList.sol` is a small, separate contract. DotnsMarket v6 does not change and does not know it.
+
+- A public list: Polkadot public key (32 bytes) and a discount in basis points (0.01% to 100%) on the VRCI registration fee.
+- One account keeps the list (`set`, at most 50 accounts at once, 0 takes an account off). Handover in two steps.
+- No money, no calls to other contracts, no upgrade. The app reads it and lowers its own fee.
+- Not seen by the auditors of 27 December 2026.
+
+| Instance on Paseo | Address | Block | Owner |
+|---|---|---|---|
+| app | `0x94b9cce5c6980f9fa406a782461d6aec1e7e9ccb` | 4987056 | VRCI Global Alice |
+| test | `0xfd89bd349dee5e6dcce3aaf2dff993722984fb88` | 4987040 | dev account //Alice |
+
+Compiled with `test/vrci/compile-discount.cjs` (solc 0.8.19, 2347 bytes runtime code). Tests: `test/vrci/discount-register-results.txt`
+and `test/vrci/discount-list-results.txt`; the script is `scripts/paseo/discount-flow.mts` in the app repository.
+
 ## Test results
 
 v4: `test/vrci/vrci4-results.txt` (62 contract tests: 24 settings, 17 on the real dotNS incl. `maxFee` and the
