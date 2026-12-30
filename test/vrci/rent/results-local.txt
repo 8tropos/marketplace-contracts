@@ -1,0 +1,148 @@
+
+== rent
+PASS someone copies a pending registration: refused (Error(no commitment))
+PASS too little deposit: refused (WrongEntry(10000000000000000000))
+PASS rent above what the tenant agreed: refused (PriceChanged(3000000))
+gas rentNew 225222n
+PASS Ann rents for a month
+PASS 3 USDC to our income account
+PASS our contract owns the name
+PASS renting a rented name: refused (Taken)
+PASS renting a rented name another way: refused (NotFree)
+PASS a quarantine bid on a rented name: refused (NotFree)
+PASS collecting too early: refused (NotDue)
+PASS Ben rents for a year: 24 USDC
+PASS renting without USDC: refused (NotPaid)
+PASS renting while paused: refused (Paused)
+
+== records
+PASS the tenant sets website and text
+PASS the same key counts once
+PASS someone else changes the website: refused (NotTenant)
+PASS someone else changes a text: refused (NotTenant)
+PASS the tenant goes round our contract: refused (NotCore)
+PASS the owner takes the name out directly: refused (NotCore)
+PASS a 13th text: refused (TooManyKeys)
+PASS a text that is too long: refused (TooLong)
+PASS a website link that is too long: refused (TooLong)
+
+== collect, top up, lapse
+PASS the second month is taken by a stranger who runs the job
+PASS a second time for the same month: refused (NotDue)
+PASS a higher price does not touch a running lease
+PASS no money: only a notice
+PASS the website stays on in the time to top up
+PASS topped up after 20 days: the month counts from the old end date
+PASS one second before the 30 days are over: still the tenant
+gas lapse with 12 texts 730018n
+PASS after 30 days the lease ends and the quarantine of 30 days starts
+PASS website and texts are gone, also without `clear`
+PASS the old tenant writes again: refused (NotTenant)
+PASS the name is still ours
+
+== quarantine and bids
+PASS renting in quarantine: refused (OnlyBids)
+PASS a bid below 24 USDC: refused (BidTooLow(24000000))
+PASS a bid without the entry amount: refused (WrongEntry(10000000000000000000))
+PASS a bid with a lower rent: refused (PriceChanged(3000000))
+PASS Ben bids 24 USDC: bid, first month and entry amount are set aside
+PASS a bid that is hardly higher: refused (BidTooLow(25200000))
+PASS a stranger sets the price: refused (NotManager)
+PASS an own price below 24 USDC: refused (BadValue)
+PASS an own price in the first 7 days pays the bid back in full
+PASS Ben has everything back
+PASS withdrawing twice: refused (Nothing)
+PASS a bid below the own price: refused (BidTooLow(100000000))
+PASS changing the price after 7 days with a bid on it: refused (HasBid)
+PASS ending the bids early: refused (BiddingOpen)
+PASS a late bid adds time up to 10 minutes
+PASS ending inside the extra time: refused (BiddingOpen)
+PASS a bid after the end: refused (BiddingOver)
+PASS renting past the winner: refused (HasBid)
+PASS the highest bidder is the tenant, for a year
+PASS bid, first year and entry amount are our income
+PASS the own month rent belongs to the lease, the year rent is the normal one
+PASS settling twice: refused (NoBid)
+PASS the loser has everything back
+PASS nothing stays behind in the contract
+
+== stop, and rent after the quarantine
+PASS stopped: the lease ends at the paid date, `clear` is used where it exists
+PASS renting one second too early: refused (OnlyBids)
+PASS bidding after the quarantine: refused (BiddingOver)
+PASS the entry amount follows the deposit of today: refused (WrongEntry(15000000000000000000))
+PASS no bids and no own price: rented at the normal rent plus entry amount
+PASS own price above what was agreed: refused (PriceChanged(240000000))
+PASS own price 200 plus own year rent 40
+PASS taking a name out during quarantine: refused (TooEarly)
+PASS an empty name can be taken out after the quarantine
+PASS the owner takes a rented name: refused (NotFree)
+PASS an own price on a rented name: refused (NotFree)
+
+== offers
+PASS an offer to yourself: refused (BadValue)
+PASS an offer without the entry amount: refused (WrongEntry(10000000000000000000))
+PASS the USDC of an offer stays in the wallet
+PASS someone else accepts: refused (NotTenant)
+PASS Ben takes over, the paid time goes along
+PASS Ann gets the full offer; Ben pays 5% on top, as it was when he offered
+PASS the entry amount is paid again on a takeover
+PASS what Ann had on the name is gone
+PASS the new tenant accepts an offer that was meant for Ann: refused (OfferGone)
+PASS someone else withdraws the offer: refused (OfferGone)
+PASS Cas has the entry amount back
+PASS withdrawing an offer twice: refused (OfferGone)
+PASS accepting an offer that ended: refused (OfferGone)
+PASS the bidder has no money left: refused (NotPaid)
+PASS then nothing changes
+PASS selling a lease with rent due: refused (NotPaid)
+PASS service fee counts per part
+
+== website
+PASS the server puts a page on a name without website: refused (WebOff)
+PASS website above what was agreed: refused (PriceChanged(2000000))
+PASS a page that is too long: refused (TooLong)
+PASS someone else starts the website: refused (NotTenant)
+PASS website per month next to a name per year
+PASS someone else publishes: refused (NotPublisher)
+PASS the server puts the page on the name
+PASS an own link next to our page: refused (WebOn)
+PASS starting twice: refused (WebOn)
+PASS only the website is due: 2 USDC
+PASS a second time for the same month: refused (NotDue)
+PASS website not paid: stays on for 7 days
+PASS then the page is off, the name stays rented
+PASS the tenant can use an own website again
+PASS the name stops: page and texts are gone at once, nothing more is taken
+PASS the server publishes on a name that stopped: refused (WebOff)
+PASS website stopped at the end of the month, the name goes on
+
+== owner, abuse, new link, closing
+PASS a manager blocks a name: refused (NotOwner)
+PASS a manager changes the prices: refused (NotOwner)
+PASS blocked: website off, lease stays
+PASS changing a blocked name: refused (IsBlocked)
+PASS selling a blocked name: refused (IsBlocked)
+PASS a service fee above 25%: refused (BadValue)
+PASS a rent of zero: refused (BadValue)
+PASS a link that listens to someone else: refused (BadValue)
+PASS a stranger proposes a link: refused (NotOwner)
+PASS a new link before the 7 days are over: refused (TooEarly)
+PASS moving names before that: refused (BadValue)
+PASS the names moved, also with a transfer fee of dotNS
+PASS the tenant works on without a new permission
+PASS and the rent goes on
+PASS new names go to the new link
+PASS a tenant takes the name while the service runs: refused (NotClosed)
+PASS the service stopped: the tenant takes the name along
+PASS someone else accepts the ownership: refused (NotOwner)
+PASS ownership in two steps
+PASS the list in parts
+
+== nasty bidders
+PASS a bidder that refuses coins cannot stop the next bid
+PASS it cannot withdraw while it refuses coins: refused (NotPaid)
+PASS withdrawing again while being paid does not work
+PASS the money of Ben is untouched
+
+126 passed, 0 failed

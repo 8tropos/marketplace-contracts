@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: Apache-2.0
+pragma solidity 0.8.19;
+
+// TEST ONLY. Small stand-ins for USDC and the dotNS contracts, for the local tests of NameRent. Not for production.
+
+contract RentMockUsdc {
+  mapping(address => uint256) public balanceOf;
+  mapping(address => mapping(address => uint256)) public allowance;
+
+  function mint(address to, uint256 n) external {
+    balanceOf[to] += n;
+  }
+
+  function burn(address to) external {
+    balanceOf[to] = 0;
+  }
+
+  function approve(address to, uint256 n) external returns (bool) {
+    allowance[msg.sender][to] = n;
+    return true;
+  }
+
+  function transfer(address to, uint256 n) external returns (bool) {
+    balanceOf[msg.sender] -= n;
+    balanceOf[to] += n;
+    return true;
+  }
+
+  function transferFrom(address from, address to, uint256 n) external returns (bool) {
+    allowance[from][msg.sender] -= n;
+    balanceOf[from] -= n;
+    balanceOf[to] += n;
+    return true;
+  }
+}
+
+/// Registrar, controller, registry, resolver and prices in one.
+contract RentMockDotns {
+  struct Registration {
+    string label;
+    address owner;
+    bytes32 secret;
+    bool reserved;
+    uint256 maxPrice;
+    uint256 pricingVersion;
+  }
+
+  bytes32 public immutable tld;
+  uint256 public deposit = 10 ether;
+  uint256 public moveFee;
+  bool public hasClear;
+  uint256 public clears;
+  mapping(uint256 => address) private _owner;
+  mapping(bytes32 => bool) public committed;
+  mapping(bytes32 => bytes) public contenthash;
+  mapping(bytes32 => mapping(string => string)) public text;
+
+  constructor(bytes32 t) {
+    tld = t;
+  }
+
+  function set(uint256 deposit_, uint256 moveFee_, bool clear_) external {
+    (deposit, moveFee, hasClear) = (deposit_, moveFee_, clear_);
+  }
+
+  function price(string calldata) external view returns (uint256) {
+    return deposit;
+  }
+
+  function commit(bytes32 c) external {
+    committed[c] = true;
+  }
+
+  function register(Registration calldata r) external payable {
+    bytes32 c = keccak256(abi.encode(r.label, r.owner, r.secret, r.reserved, r.maxPrice, r.pricingVersion));
+    require(committed[c], "no commitment");
+    require(msg.value == deposit, "wrong deposit");
+    uint256 id = uint256(keccak256(abi.encodePacked(tld, keccak256(bytes(r.label)))));
+    require(_owner[id] == address(0), "taken");
+    _owner[id] = r.owner;
+  }
+
+  function ownerOf(uint256 id) public view returns (address o) {
+    o = _owner[id];
+    require(o != address(0), "no owner");
+  }
+
+  function transferFrom(address from, address to, uint256 id) external payable {
+    require(msg.sender == from && _owner[id] == from, "not owner");
+    require(msg.value == moveFee, "wrong fee");
+    _owner[id] = to;
+  }
+
+  function clear(bytes32 node) external {
+    require(hasClear, "no clear");
+    require(msg.sender == _owner[uint256(node)], "not owner");
+    clears++;
+  }
+
+  function setContenthash(bytes32 node, bytes calldata h) external {
+    require(msg.sender == _owner[uint256(node)], "not owner");
+    contenthash[node] = h;
+  }
+
+  function setText(bytes32 node, string calldata k, string calldata v) external {
+    require(msg.sender == _owner[uint256(node)], "not owner");
+    text[node][k] = v;
+  }
+}
+
+/// A bidder that refuses coins, and one that tries to come in again while it is paid.
+contract RentMockBidder {
+  address public immutable rent;
+  bool public open;
+  bytes public again;
+  bool public againWorked;
+
+  constructor(address r) {
+    rent = r;
+  }
+
+  function set(bool open_, bytes calldata again_) external {
+    (open, again) = (open_, again_);
+  }
+
+  function go(address to, bytes calldata data) external payable {
+    (bool ok, bytes memory out) = to.call{value: msg.value}(data);
+    if (!ok) {
+      assembly {
+        revert(add(out, 32), mload(out))
+      }
+    }
+  }
+
+  receive() external payable {
+    require(open, "no coins");
+    if (again.length != 0) (againWorked, ) = rent.call(again);
+  }
+}
