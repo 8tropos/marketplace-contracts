@@ -3,10 +3,11 @@
 PASS someone copies a pending registration: refused (Error(no commitment))
 PASS too little deposit: refused (WrongEntry(10000000000000000000))
 PASS rent above what the tenant agreed: refused (PriceChanged(3000000))
-gas rentNew 225222n
+gas rentNew 274116n
 PASS Ann rents for a month
 PASS 3 USDC to our income account
 PASS our contract owns the name
+PASS payments to the name go to Ann, not to our contract
 PASS renting a rented name: refused (Taken)
 PASS renting a rented name another way: refused (NotFree)
 PASS a quarantine bid on a rented name: refused (NotFree)
@@ -20,6 +21,8 @@ PASS the tenant sets website and text
 PASS the same key counts once
 PASS someone else changes the website: refused (NotTenant)
 PASS someone else changes a text: refused (NotTenant)
+PASS the tenant chooses another wallet for payments
+PASS someone else changes the wallet for payments: refused (NotTenant)
 PASS the tenant goes round our contract: refused (NotCore)
 PASS the owner takes the name out directly: refused (NotCore)
 PASS a 13th text: refused (TooManyKeys)
@@ -34,9 +37,10 @@ PASS no money: only a notice
 PASS the website stays on in the time to top up
 PASS topped up after 20 days: the month counts from the old end date
 PASS one second before the 30 days are over: still the tenant
-gas lapse with 12 texts 730018n
+gas lapse with 12 texts 734905n
 PASS after 30 days the lease ends and the quarantine of 30 days starts
 PASS website and texts are gone, also without `clear`
+PASS payments to the name go nowhere now
 PASS the old tenant writes again: refused (NotTenant)
 PASS the name is still ours
 
@@ -60,6 +64,7 @@ PASS ending inside the extra time: refused (BiddingOpen)
 PASS a bid after the end: refused (BiddingOver)
 PASS renting past the winner: refused (HasBid)
 PASS the highest bidder is the tenant, for a year
+PASS payments to the name go to the winner
 PASS bid, first year and entry amount are our income
 PASS the own month rent belongs to the lease, the year rent is the normal one
 PASS settling twice: refused (NoBid)
@@ -72,6 +77,7 @@ PASS renting one second too early: refused (OnlyBids)
 PASS bidding after the quarantine: refused (BiddingOver)
 PASS the entry amount follows the deposit of today: refused (WrongEntry(15000000000000000000))
 PASS no bids and no own price: rented at the normal rent plus entry amount
+PASS payments to the name go to the next tenant
 PASS own price above what was agreed: refused (PriceChanged(240000000))
 PASS own price 200 plus own year rent 40
 PASS taking a name out during quarantine: refused (TooEarly)
@@ -88,6 +94,7 @@ PASS Ben takes over, the paid time goes along
 PASS Ann gets the full offer; Ben pays 5% on top, as it was when he offered
 PASS the entry amount is paid again on a takeover
 PASS what Ann had on the name is gone
+PASS payments to the name go to Ben
 PASS the new tenant accepts an offer that was meant for Ann: refused (OfferGone)
 PASS someone else withdraws the offer: refused (OfferGone)
 PASS Cas has the entry amount back
@@ -118,11 +125,13 @@ PASS the server publishes on a name that stopped: refused (WebOff)
 PASS website stopped at the end of the month, the name goes on
 
 == owner, abuse, new link, closing
+PASS before the first name the ownership goes over at once
 PASS a manager blocks a name: refused (NotOwner)
 PASS a manager changes the prices: refused (NotOwner)
 PASS blocked: website off, lease stays
 PASS changing a blocked name: refused (IsBlocked)
 PASS selling a blocked name: refused (IsBlocked)
+PASS unblocked: payments go to the tenant again
 PASS a service fee above 25%: refused (BadValue)
 PASS a rent of zero: refused (BadValue)
 PASS a link that listens to someone else: refused (BadValue)
@@ -130,6 +139,7 @@ PASS a stranger proposes a link: refused (NotOwner)
 PASS a new link before the 7 days are over: refused (TooEarly)
 PASS moving names before that: refused (BadValue)
 PASS the names moved, also with a transfer fee of dotNS
+PASS and payments still go to the tenant
 PASS the tenant works on without a new permission
 PASS and the rent goes on
 PASS new names go to the new link
@@ -145,4 +155,4 @@ PASS it cannot withdraw while it refuses coins: refused (NotPaid)
 PASS withdrawing again while being paid does not work
 PASS the money of Ben is untouched
 
-126 passed, 0 failed
+136 passed, 0 failed

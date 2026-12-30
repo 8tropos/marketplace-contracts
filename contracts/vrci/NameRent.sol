@@ -27,6 +27,7 @@ interface INameLink {
   function setContenthash(bytes32 node, bytes calldata hash) external;
   function setText(bytes32 node, string calldata key, string calldata value) external;
   function wipe(bytes32 node) external;
+  function point(bytes32 node, address to) external;
   function move(bytes32 node, address to) external payable;
 }
 
@@ -287,6 +288,7 @@ contract NameRent {
     if (first != 0 && !_pull(msg.sender, feeTo, first)) revert NotPaid();
     // The secret is bound to the tenant: nobody can copy a pending registration and rent the name first.
     l.register{value: msg.value}(node, label, secretFor(msg.sender, secret), maxPrice, version);
+    l.point(node, msg.sender);
   }
 
   /// @notice The secret to use in the dotNS commitment, with the current NameLink as owner of the name.
@@ -310,6 +312,7 @@ contract NameRent {
     if (total > maxTotal) revert PriceChanged(total);
     _start(node, msg.sender, yearly, r, first, entry, f.minBid);
     if (!_pull(msg.sender, feeTo, total)) revert NotPaid();
+    linkOf[node].point(node, msg.sender);
     _give(feeTo, entry);
   }
 
@@ -458,6 +461,7 @@ contract NameRent {
     delete _bids[node];
     _start(node, b.bidder, b.yearly, b.rates, b.rent, b.entry, b.amount);
     if (!usdc.transfer(feeTo, uint256(b.amount) + b.rent)) revert NotPaid();
+    linkOf[node].point(node, b.bidder);
     _give(feeTo, b.entry);
   }
 
@@ -507,6 +511,7 @@ contract NameRent {
     if (!_pull(o.bidder, msg.sender, o.amount)) revert NotPaid();
     if (fee != 0 && !_pull(o.bidder, feeTo, fee)) revert NotPaid();
     linkOf[node].wipe(node);
+    linkOf[node].point(node, o.bidder);
     emit OfferAccepted(id, node, msg.sender, o.bidder, o.amount, fee);
     _give(feeTo, o.entry);
   }
@@ -534,6 +539,12 @@ contract NameRent {
   function setText(bytes32 node, string calldata key, string calldata value) external onlyTenant(node) locked {
     if (_leases[node].blocked) revert IsBlocked();
     linkOf[node].setText(node, key, value);
+  }
+
+  /// @notice Where payments to the name go: the wallet of the tenant, unless the tenant chooses another.
+  function setAddress(bytes32 node, address to) external onlyTenant(node) locked {
+    if (_leases[node].blocked) revert IsBlocked();
+    linkOf[node].point(node, to);
   }
 
   // ---------- website subscription ----------
@@ -731,6 +742,7 @@ contract NameRent {
     if (_leases[node].tenant == address(0)) revert NotFree();
     _leases[node].blocked = on;
     if (on) linkOf[node].wipe(node);
+    else linkOf[node].point(node, _leases[node].tenant);
     emit Blocked(node, on);
   }
 
@@ -788,10 +800,19 @@ contract NameRent {
       old.move{value: msg.value / nodes.length}(nodes[i], address(link));
       linkOf[nodes[i]] = link;
       if (!link.holds(nodes[i])) revert BadValue();
+      link.point(nodes[i], _leases[nodes[i]].tenant);
     }
   }
 
+  /// @notice In two steps, so a wrong address changes nothing. Only before the first name it goes at once: whoever
+  /// places the contract then hands it over without a second signature.
   function transferOwnership(address next) external onlyOwner {
+    if (next == address(0)) revert BadValue();
+    if (_nodes.length == 0) {
+      emit OwnershipTransferred(owner, next);
+      owner = next;
+      return;
+    }
     pendingOwner = next;
     emit OwnershipTransferStarted(owner, next);
   }

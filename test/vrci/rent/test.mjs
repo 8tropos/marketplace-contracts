@@ -47,6 +47,7 @@ const TLD = V.keccak256(V.concat([ZERO, V.keccak256(V.toHex("dot"))]));
 const node = (l) => V.keccak256(V.concat([TLD, V.keccak256(V.toHex(l))]));
 const info = (l) => get(R, "infoOf", [node(l)]);
 const usd = (a) => get(C, "balanceOf", [a]);
+const goesTo = (l) => get(D, "addressOf", [node(l)]);
 const hashOf = (l) => get(D, "contenthash", [node(l)]);
 const T = [30, 365, 30, 30, 7, 7, 7].map((d) => d * DAY);
 const times = { month: T[0], year: T[1], grace: T[2], quarantine: T[3], review: T[4], webGrace: T[5], linkDelay: T[6] };
@@ -61,7 +62,7 @@ async function setup(clear = false) {
   D = await deploy("RentMockDotns", [TLD]);
   if (clear) await call(admin, D, "set", [10n * E, 0n, true]);
   R = await deploy("NameRent", [admin, fees, C, times, RATE, WEB, TIERS]);
-  L = await deploy("NameLink", [R, TLD, [D, D, D, D, D]]);
+  L = await deploy("NameLink", [R, TLD, [D, D, D, D, D, D]]);
   await call(admin, R, "proposeLink", [L]);
   await call(admin, R, "setAccounts", [fees, server, V.zeroAddress]);
   await call(admin, R, "setManager", [mgr, true]);
@@ -90,6 +91,7 @@ await part("rent", async () => {
   ok(i.lease.tenant === ann && i.lease.paidUntil === t + T[0] && i.label === "koffie", "Ann rents for a month");
   ok((await usd(fees)) === 3n * U && (await usd(ann)) === 997n * U, "3 USDC to our income account");
   ok(V.isAddressEqual(await get(D, "ownerOf", [BigInt(node("koffie"))]), L), "our contract owns the name");
+  ok((await goesTo("koffie")) === ann, "payments to the name go to Ann, not to our contract");
   await no("Taken", ben, R, "rentNew", rentArgs("koffie"), "renting a rented name", 10n * E);
   await no("NotFree", ben, R, "rentAgain", [node("koffie"), false, 99n * U], "renting a rented name another way", 10n * E);
   await no("NotFree", ben, R, "bid", [node("koffie"), false, 50n * U, 3n * U], "a quarantine bid on a rented name", 10n * E);
@@ -113,6 +115,8 @@ await part("records", async () => {
   ok((await get(L, "keysOf", [n])).length === 1, "the same key counts once");
   await no("NotTenant", ben, R, "setContenthash", [n, HASH], "someone else changes the website");
   await no("NotTenant", ben, R, "setText", [n, "url", "z"], "someone else changes a text");
+  await call(ann, R, "setAddress", [n, cas]); ok((await goesTo("koffie")) === cas, "the tenant chooses another wallet for payments");
+  await no("NotTenant", ben, R, "setAddress", [n, ben], "someone else changes the wallet for payments");
   await no("NotCore", ann, L, "setContenthash", [n, HASH], "the tenant goes round our contract");
   await no("NotCore", admin, L, "move", [n, admin], "the owner takes the name out directly");
   for (let k = 1; k < 12; k++) await call(ann, R, "setText", [n, "k" + k, "v".repeat(500)]);
@@ -149,6 +153,7 @@ await part("collect, top up, lapse", async () => {
   const i = await info("koffie");
   ok(f.names.includes("CameFree") && i.lease.tenant === V.zeroAddress && i.freed.bidEnds === t + T[3], "after 30 days the lease ends and the quarantine of 30 days starts");
   ok((await hashOf("koffie")) === "0x" && (await get(D, "text", [n, "url"])) === "" && (await get(D, "text", [n, "k7"])) === "", "website and texts are gone, also without `clear`");
+  ok((await goesTo("koffie")) === V.zeroAddress, "payments to the name go nowhere now");
   await no("NotTenant", ann, R, "setText", [n, "url", "x"], "the old tenant writes again");
   ok(V.isAddressEqual(await get(D, "ownerOf", [BigInt(n)]), L), "the name is still ours");
 });
@@ -187,6 +192,7 @@ await part("quarantine and bids", async () => {
   await call(any, R, "settle", [n]);
   const i = await info("koffie");
   ok(i.lease.tenant === dan && i.lease.yearly && i.lease.paidUntil === t + T[1], "the highest bidder is the tenant, for a year");
+  ok((await goesTo("koffie")) === dan, "payments to the name go to the winner");
   ok((await usd(fees)) - f0 === 129n * U && (await coins(fees)) - g0 === 10n * E, "bid, first year and entry amount are our income");
   ok(i.lease.rates.month === 5n * U && i.lease.rates.year === 24n * U, "the own month rent belongs to the lease, the year rent is the normal one");
   await no("NoBid", any, R, "settle", [n], "settling twice");
@@ -208,6 +214,7 @@ await part("stop, and rent after the quarantine", async () => {
   const g0 = await coins(fees);
   await call(ben, R, "rentAgain", [n, false, 3n * U], 15n * E);
   ok((await coins(fees)) - g0 === 15n * E && (await usd(ben)) === 997n * U, "no bids and no own price: rented at the normal rent plus entry amount");
+  ok((await goesTo("boek")) === ben, "payments to the name go to the next tenant");
   await call(admin, D, "set", [10n * E, 0n, true]);
   await freed("pen"); await call(mgr, R, "setPrice", [node("pen"), 200n * U, 0n, 40n * U]); t += T[3];
   await no("PriceChanged", cas, R, "rentAgain", [node("pen"), true, 239n * U], "own price above what was agreed", 10n * E);
@@ -239,6 +246,7 @@ await part("offers", async () => {
   ok((await usd(ann)) - a0 === 500n * U && (await usd(ben)) === 475n * U, "Ann gets the full offer; Ben pays 5% on top, as it was when he offered");
   ok((await coins(fees)) - g0 === 10n * E, "the entry amount is paid again on a takeover");
   ok((await hashOf("fiets")) === "0x", "what Ann had on the name is gone");
+  ok((await goesTo("fiets")) === ben, "payments to the name go to Ben");
   await no("OfferGone", ben, R, "acceptOffer", [1n], "the new tenant accepts an offer that was meant for Ann");
   await no("OfferGone", ann, R, "withdrawOffer", [1n], "someone else withdraws the offer");
   const c0 = await coins(cas); await call(cas, R, "withdrawOffer", [1n]);
@@ -292,6 +300,8 @@ await part("website", async () => {
 
 await part("owner, abuse, new link, closing", async () => {
   await setup();
+  await call(admin, R, "transferOwnership", [cas]); ok(V.isAddressEqual(await get(R, "owner"), cas), "before the first name the ownership goes over at once");
+  await call(cas, R, "transferOwnership", [admin]);
   await rent(ann, "een"); await rent(ben, "twee"); const n = node("een");
   await call(ann, R, "setContenthash", [n, HASH]);
   await no("NotOwner", mgr, R, "setBlocked", [n, true], "a manager blocks a name");
@@ -301,10 +311,10 @@ await part("owner, abuse, new link, closing", async () => {
   await no("IsBlocked", ann, R, "setContenthash", [n, HASH], "changing a blocked name");
   await call(ben, R, "makeOffer", [n, 100n * U, false, t + DAY], 10n * E);
   await no("IsBlocked", ann, R, "acceptOffer", [0n], "selling a blocked name");
-  await call(admin, R, "setBlocked", [n, false]); await call(ann, R, "setContenthash", [n, HASH]);
+  await call(admin, R, "setBlocked", [n, false]); ok((await goesTo("een")) === ann, "unblocked: payments go to the tenant again"); await call(ann, R, "setContenthash", [n, HASH]);
   await no("BadValue", admin, R, "setTiers", [[{ upTo: V.maxUint128, bps: 2501 }]], "a service fee above 25%");
   await no("BadValue", admin, R, "setRates", [{ month: 0n, year: 1n }, WEB], "a rent of zero");
-  const L2 = await deploy("NameLink", [R, TLD, [D, D, D, D, D]]), LX = await deploy("NameLink", [ann, TLD, [D, D, D, D, D]]);
+  const L2 = await deploy("NameLink", [R, TLD, [D, D, D, D, D, D]]), LX = await deploy("NameLink", [ann, TLD, [D, D, D, D, D, D]]);
   await no("BadValue", admin, R, "proposeLink", [LX], "a link that listens to someone else");
   await no("NotOwner", ann, R, "proposeLink", [L2], "a stranger proposes a link");
   await call(admin, R, "proposeLink", [L2]);
@@ -313,6 +323,7 @@ await part("owner, abuse, new link, closing", async () => {
   t += 1; await call(admin, R, "applyLink"); await call(admin, D, "set", [10n * E, 1n * E, false]);
   await call(admin, R, "moveNames", [[n, node("twee")]], 2n * E);
   ok(V.isAddressEqual(await get(D, "ownerOf", [BigInt(n)]), L2), "the names moved, also with a transfer fee of dotNS");
+  ok((await goesTo("een")) === ann, "and payments still go to the tenant");
   await call(ann, R, "setContenthash", [n, HASH]); ok((await hashOf("een")) === HASH, "the tenant works on without a new permission");
   t += T[0]; ok((await call(any, R, "collect", [n])).names.includes("Collected"), "and the rent goes on");
   await commit(cas, "drie", ZERO, L2); await call(cas, R, "rentNew", rentArgs("drie"), 10n * E);

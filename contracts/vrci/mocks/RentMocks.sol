@@ -53,6 +53,8 @@ contract RentMockDotns {
   mapping(uint256 => address) private _owner;
   mapping(bytes32 => bool) public committed;
   mapping(bytes32 => bytes) public contenthash;
+  mapping(bytes32 => address) public resolver;
+  mapping(bytes32 => address) public addressOf;
   mapping(bytes32 => mapping(string => string)) public text;
 
   constructor(bytes32 t) {
@@ -95,6 +97,16 @@ contract RentMockDotns {
     require(hasClear, "no clear");
     require(msg.sender == _owner[uint256(node)], "not owner");
     clears++;
+  }
+
+  function setResolver(bytes32 node, address r) external {
+    require(msg.sender == _owner[uint256(node)], "not owner");
+    resolver[node] = r;
+  }
+
+  function setAddress(bytes32 node, address a) external {
+    require(msg.sender == _owner[uint256(node)], "not owner");
+    addressOf[node] = a;
   }
 
   function setContenthash(bytes32 node, bytes calldata h) external {

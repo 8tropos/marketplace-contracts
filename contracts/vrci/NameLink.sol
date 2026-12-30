@@ -26,12 +26,18 @@ interface IDotnsRegistrarLink {
 }
 
 interface IDotnsRegistryLink {
+  function resolver(bytes32 node) external view returns (address);
+  function setResolver(bytes32 node, address resolver) external;
   function clear(bytes32 node) external;
 }
 
 interface IDotnsResolverLink {
   function setContenthash(bytes32 node, bytes calldata hash) external;
   function setText(bytes32 node, string calldata key, string calldata value) external;
+}
+
+interface IDotnsAddressLink {
+  function setAddress(bytes32 node, address value) external;
 }
 
 interface IDotnsPriceLink {
@@ -52,6 +58,7 @@ contract NameLink {
   IDotnsRegistryLink public immutable registry;
   IDotnsResolverLink public immutable resolver;
   IDotnsPriceLink public immutable prices;
+  IDotnsAddressLink public immutable addresses;
 
   mapping(bytes32 => string[]) private _keys;
   mapping(bytes32 => mapping(string => bool)) private _known;
@@ -66,8 +73,8 @@ contract NameLink {
     _;
   }
 
-  /// @param c controller, registrar, registry, content resolver, price rules
-  constructor(address core_, bytes32 tldNode_, address[5] memory c) {
+  /// @param c controller, registrar, registry, content resolver, price rules, address resolver
+  constructor(address core_, bytes32 tldNode_, address[6] memory c) {
     core = core_;
     tldNode = tldNode_;
     controller = IDotnsControllerLink(c[0]);
@@ -75,6 +82,7 @@ contract NameLink {
     registry = IDotnsRegistryLink(c[2]);
     resolver = IDotnsResolverLink(c[3]);
     prices = IDotnsPriceLink(c[4]);
+    addresses = IDotnsAddressLink(c[5]);
   }
 
   function nodeOf(string calldata label) external view returns (bytes32) {
@@ -103,6 +111,12 @@ contract NameLink {
     if (!holds(node)) revert NotRegistered();
   }
 
+  /// @notice Where payments to the name go. Without this they would go to the owner of the name: this contract.
+  function point(bytes32 node, address to) external onlyCore {
+    if (registry.resolver(node) != address(addresses)) registry.setResolver(node, address(addresses));
+    addresses.setAddress(node, to);
+  }
+
   function setContenthash(bytes32 node, bytes calldata hash) external onlyCore {
     if (hash.length > MAX_HASH_BYTES) revert TooLong();
     resolver.setContenthash(node, hash);
@@ -121,6 +135,7 @@ contract NameLink {
   /// @notice Remove everything a tenant wrote, one by one, so it also works where dotNS has no `clear`.
   function wipe(bytes32 node) external onlyCore {
     resolver.setContenthash(node, "");
+    addresses.setAddress(node, address(0));
     string[] storage k = _keys[node];
     for (uint256 i = k.length; i > 0; i--) {
       string memory key = k[i - 1];
