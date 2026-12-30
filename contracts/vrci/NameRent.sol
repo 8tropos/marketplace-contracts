@@ -9,7 +9,8 @@ pragma solidity 0.8.19;
 /// - A name that came back is in quarantine. In that time people can only bid, never below MIN_BID. A bid is a one-time
 ///   amount for the right to rent; the rent comes on top. The managers may give such a name its own price.
 /// - Others can make an offer on a rented name. Only the tenant can accept it, and receives the full offer.
-/// - Website: an extra subscription. The publisher (a server) may then set the website of that name, nothing else.
+/// - Website: an extra subscription in a contract of its own (NameWeb), with its own permission for USDC. That contract may
+///   set the website of a rented name, nothing else.
 /// - The owner can never take a name from a tenant who pays, nor raise the rent of a running lease.
 
 interface IERC20Rent {
@@ -31,6 +32,12 @@ interface INameLink {
   function move(bytes32 node, address to) external payable;
 }
 
+interface INameWeb {
+  function core() external view returns (address);
+  function isOn(bytes32 node) external view returns (bool);
+  function ended(bytes32 node) external;
+}
+
 interface IDiscountsRent {
   struct Code {
     bytes32 id;
@@ -50,7 +57,7 @@ contract NameRent {
     uint128 year;
   }
 
-  /// Lengths of time in seconds, fixed for good. On Polkadot: 30 days, 365 days, 30 days, 30 days, 7 days, 7 days, 7 days.
+  /// Lengths of time in seconds, fixed for good. On Polkadot: 30 days, 365 days, 30 days, 30 days, 7 days, 7 days.
   struct Times {
     uint40 month;
     uint40 year;
@@ -58,7 +65,6 @@ contract NameRent {
     uint40 quarantine;
     /// After a name came back, its price may still change when there already is a bid (that bid is then paid back).
     uint40 review;
-    uint40 webGrace;
     uint40 linkDelay;
   }
 
@@ -71,14 +77,6 @@ contract NameRent {
     bool blocked;
     /// Counts the tenants of this name; an offer belongs to one of them.
     uint32 round;
-    Rates rates;
-  }
-
-  struct Web {
-    uint40 paidUntil;
-    bool on;
-    bool yearly;
-    bool stopped;
     Rates rates;
   }
 
@@ -123,17 +121,14 @@ contract NameRent {
     bytes32 node;
     string label;
     Lease lease;
-    Web web;
     Freed freed;
     Bid bid;
-    string page;
   }
 
   /// A bid is never below 24 USDC (6 decimals).
   uint128 public constant MIN_BID = 24_000_000;
   uint128 public constant BID_STEP = 1_000_000;
   uint40 public constant LATE_BID = 10 minutes;
-  uint256 public constant MAX_PAGE_BYTES = 4096;
   uint16 public constant MAX_BPS = 10_000;
   uint16 public constant MAX_FEE_BPS = 2_500;
 
@@ -143,17 +138,14 @@ contract NameRent {
   uint40 public immutable GRACE;
   uint40 public immutable QUARANTINE;
   uint40 public immutable REVIEW;
-  uint40 public immutable WEB_GRACE;
   uint40 public immutable LINK_DELAY;
 
   address public owner;
   address public pendingOwner;
   address public feeTo;
-  address public publisher;
   mapping(address => bool) public isManager;
   IDiscountsRent public discounts;
   Rates public rates;
-  Rates public webRates;
   FeeTier[] private _tiers;
   bool public paused;
   /// The service stops for good: tenants may take their name with them.
@@ -162,16 +154,18 @@ contract NameRent {
   INameLink public link;
   address public nextLink;
   uint40 public nextLinkAt;
+  /// The website service. A new one is announced like a new link.
+  INameWeb public web;
+  address public nextWeb;
+  uint40 public nextWebAt;
   /// Names that still have to move to a new link are at an older one.
   mapping(bytes32 => INameLink) public linkOf;
 
   bytes32[] private _nodes;
   mapping(bytes32 => string) private _label;
   mapping(bytes32 => Lease) private _leases;
-  mapping(bytes32 => Web) private _webs;
   mapping(bytes32 => Freed) private _freed;
   mapping(bytes32 => Bid) private _bids;
-  mapping(bytes32 => string) private _pages;
   Offer[] private _offers;
   mapping(bytes32 => uint256[]) private _offersOn;
 
@@ -193,23 +187,18 @@ contract NameRent {
   event OfferMade(uint256 indexed id, bytes32 indexed node, address indexed bidder, uint128 amount, uint40 expires);
   event OfferWithdrawn(uint256 indexed id);
   event OfferAccepted(uint256 indexed id, bytes32 indexed node, address indexed oldTenant, address newTenant, uint128 amount, uint128 fee);
-  event WebStarted(bytes32 indexed node, bool yearly, uint40 paidUntil);
-  event WebCollected(bytes32 indexed node, uint128 amount, uint40 paidUntil);
-  event WebPlanSet(bytes32 indexed node, bool yearly, bool stopped);
-  event WebEnded(bytes32 indexed node);
-  event PageSet(bytes32 indexed node);
-  event Published(bytes32 indexed node, bytes hash);
   event Blocked(bytes32 indexed node, bool blocked);
   event SettingsChanged();
   event LinkProposed(address link, uint40 from);
   event LinkChanged(address link);
+  event WebProposed(address web, uint40 from);
+  event WebChanged(address web);
   event OwnershipTransferStarted(address indexed owner, address indexed pendingOwner);
   event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
 
   error NotOwner();
   error NotManager();
   error NotTenant();
-  error NotPublisher();
   error BadValue();
   error Paused();
   error Taken();
@@ -226,7 +215,7 @@ contract NameRent {
   error NotPaid();
   error OfferGone();
   error WebOn();
-  error WebOff();
+  error NotWeb();
   error IsBlocked();
   error TooLong();
   error TooEarly();
@@ -251,17 +240,15 @@ contract NameRent {
     _lock = 1;
   }
 
-  constructor(address owner_, address feeTo_, address usdc_, Times memory t, Rates memory rates_, Rates memory webRates_, FeeTier[] memory tiers_) {
+  constructor(address owner_, address feeTo_, address usdc_, Times memory t, Rates memory rates_, FeeTier[] memory tiers_) {
     if (owner_ == address(0) || feeTo_ == address(0) || usdc_ == address(0)) revert BadValue();
     if (t.month == 0 || t.year < t.month || t.grace == 0 || t.quarantine == 0 || t.review > t.quarantine) revert BadValue();
     owner = owner_;
     feeTo = feeTo_;
     usdc = IERC20Rent(usdc_);
-    (MONTH, YEAR, GRACE, QUARANTINE, REVIEW, WEB_GRACE, LINK_DELAY) = (t.month, t.year, t.grace, t.quarantine, t.review, t.webGrace, t.linkDelay);
+    (MONTH, YEAR, GRACE, QUARANTINE, REVIEW, LINK_DELAY) = (t.month, t.year, t.grace, t.quarantine, t.review, t.linkDelay);
     _checkRates(rates_);
-    _checkRates(webRates_);
     rates = rates_;
-    webRates = webRates_;
     _setTiers(tiers_);
     emit OwnershipTransferred(address(0), owner_);
   }
@@ -340,42 +327,26 @@ contract NameRent {
 
   function isDue(bytes32 node) public view returns (bool) {
     Lease storage l = _leases[node];
-    if (l.tenant == address(0)) return false;
-    Web storage w = _webs[node];
-    return block.timestamp >= l.paidUntil || (w.on && block.timestamp >= w.paidUntil);
+    return l.tenant != address(0) && block.timestamp >= l.paidUntil;
   }
 
   /// @notice Take what is due for one name. When nothing can be taken and the time to top up is over, the lease ends.
   function collect(bytes32 node) external locked {
     if (!isDue(node)) revert NotDue();
     Lease storage l = _leases[node];
-    if (block.timestamp >= l.paidUntil) {
-      address tenant = l.tenant;
-      if (l.stopped) {
-        _free(node, 1);
-        return;
-      }
-      uint128 rent = l.yearly ? l.rates.year : l.rates.month;
-      if (_pull(tenant, feeTo, rent)) {
-        l.paidUntil += l.yearly ? YEAR : MONTH;
-        emit Collected(node, tenant, rent, l.paidUntil);
-      } else if (block.timestamp >= l.paidUntil + GRACE) {
-        _free(node, 2);
-        return;
-      } else {
-        emit Missed(node, tenant, l.paidUntil + GRACE);
-      }
+    address tenant = l.tenant;
+    if (l.stopped) {
+      _free(node, 1);
+      return;
     }
-    Web storage w = _webs[node];
-    if (w.on && block.timestamp >= w.paidUntil) {
-      uint128 price = w.yearly ? w.rates.year : w.rates.month;
-      if (!w.stopped && _pull(l.tenant, feeTo, price)) {
-        w.paidUntil += w.yearly ? YEAR : MONTH;
-        emit WebCollected(node, price, w.paidUntil);
-      } else if (w.stopped || block.timestamp >= w.paidUntil + WEB_GRACE) {
-        _endWeb(node);
-        linkOf[node].setContenthash(node, "");
-      }
+    uint128 rent = l.yearly ? l.rates.year : l.rates.month;
+    if (_pull(tenant, feeTo, rent)) {
+      l.paidUntil += l.yearly ? YEAR : MONTH;
+      emit Collected(node, tenant, rent, l.paidUntil);
+    } else if (block.timestamp >= l.paidUntil + GRACE) {
+      _free(node, 2);
+    } else {
+      emit Missed(node, tenant, l.paidUntil + GRACE);
     }
   }
 
@@ -532,7 +503,7 @@ contract NameRent {
 
   function setContenthash(bytes32 node, bytes calldata hash) external onlyTenant(node) locked {
     if (_leases[node].blocked) revert IsBlocked();
-    if (_webs[node].on) revert WebOn();
+    if (address(web) != address(0) && web.isOn(node)) revert WebOn();
     linkOf[node].setContenthash(node, hash);
   }
 
@@ -547,62 +518,26 @@ contract NameRent {
     linkOf[node].point(node, to);
   }
 
-  // ---------- website subscription ----------
+  // ---------- the website service ----------
 
-  /// @notice Start the website. `page` holds the texts of the page; the publisher makes the page from it.
-  function startWeb(bytes32 node, bool yearly, string calldata page, uint128 maxPrice) external onlyTenant(node) locked {
-    Lease storage l = _leases[node];
-    if (l.blocked) revert IsBlocked();
-    if (closed) revert Paused();
-    Web storage w = _webs[node];
-    if (w.on) revert WebOn();
-    Rates memory r = webRates;
-    uint128 price = yearly ? r.year : r.month;
-    if (price > maxPrice) revert PriceChanged(price);
-    w.on = true;
-    w.yearly = yearly;
-    w.stopped = false;
-    w.rates = r;
-    w.paidUntil = uint40(block.timestamp) + (yearly ? YEAR : MONTH);
-    _setPage(node, page);
-    if (!_pull(msg.sender, feeTo, price)) revert NotPaid();
-    emit WebStarted(node, yearly, w.paidUntil);
-  }
-
-  function setPage(bytes32 node, string calldata page) external onlyTenant(node) {
-    if (!_webs[node].on) revert WebOff();
-    _setPage(node, page);
-  }
-
-  function _setPage(bytes32 node, string calldata page) private {
-    if (bytes(page).length > MAX_PAGE_BYTES) revert TooLong();
-    _pages[node] = page;
-    emit PageSet(node);
-  }
-
-  function setWebPlan(bytes32 node, bool yearly, bool stopped) external onlyTenant(node) {
-    Web storage w = _webs[node];
-    if (!w.on) revert WebOff();
-    w.yearly = yearly;
-    w.stopped = stopped;
-    emit WebPlanSet(node, yearly, stopped);
-  }
-
-  /// @notice The server puts the page it made on the name. Only for a name with a running website subscription.
-  function publish(bytes32 node, bytes calldata hash) external locked {
-    if (msg.sender != publisher) revert NotPublisher();
-    Lease storage l = _leases[node];
-    if (l.tenant == address(0) || !_webs[node].on) revert WebOff();
-    if (l.blocked) revert IsBlocked();
+  /// @notice The website service puts its page on a rented name, or takes it off ("").
+  function setWebsite(bytes32 node, bytes calldata hash) external locked {
+    if (msg.sender != address(web)) revert NotWeb();
+    if (_leases[node].tenant == address(0)) revert NotFree();
+    if (_leases[node].blocked && hash.length != 0) revert IsBlocked();
     linkOf[node].setContenthash(node, hash);
-    emit Published(node, hash);
   }
 
+  /// A lease that ends takes its website along. A fault in the website service never holds up a name.
   function _endWeb(bytes32 node) private {
-    if (!_webs[node].on) return;
-    delete _webs[node];
-    delete _pages[node];
-    emit WebEnded(node);
+    if (address(web) == address(0)) return;
+    try web.ended(node) {} catch {}
+  }
+
+  /// @notice Who rents this name (0: nobody), under which lease, and whether it is blocked.
+  function tenantOf(bytes32 node) external view returns (address tenant, uint32 round, bool blocked) {
+    Lease storage l = _leases[node];
+    return (l.tenant, l.round, l.blocked);
   }
 
   // ---------- money ----------
@@ -663,7 +598,7 @@ contract NameRent {
   }
 
   function infoOf(bytes32 node) public view returns (NameInfo memory) {
-    return NameInfo(node, _label[node], _leases[node], _webs[node], _freed[node], _bids[node], _pages[node]);
+    return NameInfo(node, _label[node], _leases[node], _freed[node], _bids[node]);
   }
 
   function list(uint256 from, uint256 size) external view returns (NameInfo[] memory out) {
@@ -695,19 +630,16 @@ contract NameRent {
     if (r.month == 0 || r.year == 0 || r.month > 1e13 || r.year > 1e13) revert BadValue();
   }
 
-  /// @notice Prices for new leases and new websites. Running ones keep what was agreed.
-  function setRates(Rates calldata rates_, Rates calldata webRates_) external onlyOwner {
+  /// @notice Prices for new leases. Running ones keep what was agreed.
+  function setRates(Rates calldata rates_) external onlyOwner {
     _checkRates(rates_);
-    _checkRates(webRates_);
     rates = rates_;
-    webRates = webRates_;
     emit SettingsChanged();
   }
 
-  function setAccounts(address feeTo_, address publisher_, address discounts_) external onlyOwner {
+  function setAccounts(address feeTo_, address discounts_) external onlyOwner {
     if (feeTo_ == address(0)) revert BadValue();
     feeTo = feeTo_;
-    publisher = publisher_;
     discounts = IDiscountsRent(discounts_);
     emit SettingsChanged();
   }
@@ -789,6 +721,26 @@ contract NameRent {
     link = INameLink(nextLink);
     nextLink = address(0);
     emit LinkChanged(address(link));
+  }
+
+  /// @notice The website service, in the same way: the first one at once, a next one after LINK_DELAY.
+  function proposeWeb(address next) external onlyOwner {
+    if (INameWeb(next).core() != address(this)) revert BadValue();
+    if (address(web) == address(0)) {
+      web = INameWeb(next);
+      emit WebChanged(next);
+      return;
+    }
+    nextWeb = next;
+    nextWebAt = uint40(block.timestamp) + LINK_DELAY;
+    emit WebProposed(next, nextWebAt);
+  }
+
+  function applyWeb() external onlyOwner {
+    if (nextWeb == address(0) || block.timestamp < nextWebAt) revert TooEarly();
+    web = INameWeb(nextWeb);
+    nextWeb = address(0);
+    emit WebChanged(address(web));
   }
 
   /// @notice Move names to the current link; msg.value: transfer fees of dotNS, the same for each name. What the tenant wrote is removed first and has to be set again.

@@ -3,7 +3,7 @@
 PASS someone copies a pending registration: refused (Error(no commitment))
 PASS too little deposit: refused (WrongEntry(10000000000000000000))
 PASS rent above what the tenant agreed: refused (PriceChanged(3000000))
-gas rentNew 274116n
+gas rentNew 274072n
 PASS Ann rents for a month
 PASS 3 USDC to our income account
 PASS our contract owns the name
@@ -37,7 +37,7 @@ PASS no money: only a notice
 PASS the website stays on in the time to top up
 PASS topped up after 20 days: the month counts from the old end date
 PASS one second before the 30 days are over: still the tenant
-gas lapse with 12 texts 734905n
+gas lapse with 12 texts 735898n
 PASS after 30 days the lease ends and the quarantine of 30 days starts
 PASS website and texts are gone, also without `clear`
 PASS payments to the name go nowhere now
@@ -105,24 +105,72 @@ PASS then nothing changes
 PASS selling a lease with rent due: refused (NotPaid)
 PASS service fee counts per part
 
-== website
-PASS the server puts a page on a name without website: refused (WebOff)
-PASS website above what was agreed: refused (PriceChanged(2000000))
-PASS a page that is too long: refused (TooLong)
-PASS someone else starts the website: refused (NotTenant)
-PASS website per month next to a name per year
+== website: order, online, renew, stop
+PASS the server puts a page on a name without website: refused (SiteOff)
+PASS website above what was agreed: refused (PriceChanged(7000000))
+PASS website without the storage fee: refused (WrongFee(75000000000000000000))
+PASS a page text that is too long: refused (TooLong)
+PASS someone else orders the website: refused (NotTenant)
+PASS 7 USDC and 75 DOT wait in the contract
+PASS nobody has that money yet
 PASS someone else publishes: refused (NotPublisher)
-PASS the server puts the page on the name
+PASS the server takes the money without a page: refused (BadValue)
+PASS the server goes round the website contract: refused (NotWeb)
+PASS the tenant cancels at once: refused (TooEarly)
+PASS someone else cancels: refused (NotTenant)
 PASS an own link next to our page: refused (WebOn)
-PASS starting twice: refused (WebOn)
-PASS only the website is due: 2 USDC
+gas first publish 111896n
+PASS online: the month starts now, not at the order
+PASS 7 USDC is income, 75 DOT goes to the server that paid the network
+PASS publishing again costs and changes nothing
+PASS the server cancels a running website: refused (SiteOff)
+PASS ordering twice: refused (SiteOn)
+PASS someone else changes the design: refused (NotTenant)
+PASS the tenant changes the design, without a payment
+PASS the next month: 7 USDC, no storage fee
 PASS a second time for the same month: refused (NotDue)
-PASS website not paid: stays on for 7 days
+PASS not paid: stays on for 7 days
 PASS then the page is off, the name stays rented
 PASS the tenant can use an own website again
-PASS the name stops: page and texts are gone at once, nothing more is taken
-PASS the server publishes on a name that stopped: refused (WebOff)
 PASS website stopped at the end of the month, the name goes on
+
+== website: money back
+PASS the server refuses an order: everything waits for the tenant
+PASS Ann has 7 USDC and 75 DOT back
+PASS taking it back twice: refused (Nothing)
+PASS nothing online after 7 days: the tenant cancels
+PASS never online: the job gives everything back
+PASS the server stops a running website: refused (NotOwner)
+PASS stopping without paying back: refused (NotPaid)
+PASS stopped after a fifth of the year: 48 of 60 USDC back
+
+== website: storage part
+PASS the server raises the storage part: refused (NotOwner)
+PASS a storage part without a reason: refused (BadValue)
+PASS within 30 days of the notice: the old price
+PASS after the notice: 7 fixed + 50 storage, no maximum
+PASS a paid year stays as it is; the next one costs 560
+PASS a new fixed part does not touch a running website
+PASS lower again: also only after the notice
+PASS and then it goes down
+PASS a stranger changes the storage fee: refused (NotPublisher)
+PASS the old storage fee: refused (WrongFee(80000000000000000000))
+PASS a new storage fee counts for new websites
+
+== website: when the name ends
+PASS the name stops: the website is gone at once, nothing more is taken
+PASS the server publishes on a name that stopped: refused (SiteOff)
+PASS name sold before the page was online: Ann gets the website money back, not Ben
+PASS Ben orders his own
+PASS someone else ends a website: refused (NotCore)
+PASS a page on a blocked name: refused (IsBlocked)
+PASS ordering on a blocked name: refused (IsBlocked)
+PASS ordering while paused: refused (Paused)
+PASS a website contract that listens to someone else: refused (BadValue)
+PASS a new website contract at once: refused (TooEarly)
+PASS the old website contract: refused (NotWeb)
+PASS the new contract needs its own permission
+PASS the new website contract works, without a storage fee
 
 == owner, abuse, new link, closing
 PASS before the first name the ownership goes over at once
@@ -155,4 +203,4 @@ PASS it cannot withdraw while it refuses coins: refused (NotPaid)
 PASS withdrawing again while being paid does not work
 PASS the money of Ben is untouched
 
-136 passed, 0 failed
+177 passed, 0 failed
