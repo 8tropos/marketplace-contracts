@@ -206,6 +206,34 @@ mistake of the script; that part was corrected and run again (`discounts-ended-r
 The first design of that day, `history/DiscountList.sol` (one account keeps the list, no codes), is retired:
 `0x94b9cce5c6980f9fa406a782461d6aec1e7e9ccb` (app) and `0xfd89bd349dee5e6dcce3aaf2dff993722984fb88` (test).
 
+## Rental service (30 Dec 2026)
+
+Three contracts, all in `contracts/vrci/`. None can be upgraded. Tests: `test/vrci/rent/` (177 local checks, with time jumps
+and misuse) and 83 checks on Paseo with periods of minutes (`results-paseo-2026-12-31.txt`). Not audited.
+
+Test site on Paseo since 31 Dec 2026, owner DD-Admin, a month is a week: `NameRent` `0x76af083ddcadf267bff0b5842f6450ad4940470f`,
+`NameLink` `0x85cac9c12e2cadbff0228a98c45f58913ce96e82`, `NameWeb` `0xbddd6a0249bcf04896a0b35c446a5c6b79191ef6`.
+
+| Contract | What it does | Can be replaced |
+|---|---|---|
+| `NameRent` | Names per month or year, bids in quarantine, offers on rented names, prices, money | no |
+| `NameLink` | Holds the names and talks to dotNS | by the owner, after `linkDelay` that everybody can see |
+| `NameWeb` | The website subscription, with its own USDC permission | by the owner, after `linkDelay` |
+
+The website was part of `NameRent` first. It moved to a contract of its own because the whole did not fit in the maximum size.
+
+Points for the auditor on `NameWeb`:
+
+- The storage part of the price has no maximum, by decision of the owner of the project. Limits: the fixed part of a running
+  website cannot change, a new storage part is announced `NOTICE` in advance with a reason, and counts from the next period.
+  The permission of a tenant for USDC has no end date, so the owner key (2-of-3) decides what a period can cost after the
+  notice. The app shows the announcement; the tenant can stop before that day.
+- The first payment and the storage fee wait in the contract until the first `publish`. The publisher can take only the
+  storage fee, and only after that. Never online: `cancel` or `collect` gives both back through `withdraw`.
+- `stopAndRefund` pays the time that is left from the wallet of the owner, not from the contract.
+- `page` holds a fingerprint of a design, or nothing. What the server makes of it is off chain.
+- The publisher key can put another page on a name with a running website. It cannot do that on other names.
+
 ## Test results
 
 v4: `test/vrci/vrci4-results.txt` (62 contract tests: 24 settings, 17 on the real dotNS incl. `maxFee` and the
