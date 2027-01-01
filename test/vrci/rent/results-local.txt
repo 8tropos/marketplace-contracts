@@ -3,7 +3,7 @@
 PASS someone copies a pending registration: refused (Error(no commitment))
 PASS too little deposit: refused (WrongEntry(10000000000000000000))
 PASS rent above what the tenant agreed: refused (PriceChanged(3000000))
-gas rentNew 274072n
+gas rentNew 298559n
 PASS Ann rents for a month
 PASS 3 USDC to our income account
 PASS our contract owns the name
@@ -37,7 +37,7 @@ PASS no money: only a notice
 PASS the website stays on in the time to top up
 PASS topped up after 20 days: the month counts from the old end date
 PASS one second before the 30 days are over: still the tenant
-gas lapse with 12 texts 735898n
+gas lapse with 12 texts 738673n
 PASS after 30 days the lease ends and the quarantine of 30 days starts
 PASS website and texts are gone, also without `clear`
 PASS payments to the name go nowhere now
@@ -119,7 +119,7 @@ PASS the server goes round the website contract: refused (NotWeb)
 PASS the tenant cancels at once: refused (TooEarly)
 PASS someone else cancels: refused (NotTenant)
 PASS an own link next to our page: refused (WebOn)
-gas first publish 111896n
+gas first publish 112300n
 PASS online: the month starts now, not at the order
 PASS 7 USDC is income, 75 DOT goes to the server that paid the network
 PASS publishing again costs and changes nothing
@@ -203,4 +203,62 @@ PASS it cannot withdraw while it refuses coins: refused (NotPaid)
 PASS withdrawing again while being paid does not work
 PASS the money of Ben is untouched
 
-177 passed, 0 failed
+== dotUSD next to USDC
+PASS renting with some other coin: refused (BadCoin)
+PASS the first month in dotUSD, USDC untouched
+PASS the second month in dotUSD too
+PASS switching to no coin: refused (BadCoin)
+PASS switched: the third month in USDC
+PASS no dotUSD: a notice; the USDC of the tenant is never taken instead
+PASS an offer in some other coin: refused (BadCoin)
+PASS an offer in dotUSD: paid in dotUSD, and the rent goes on in dotUSD
+PASS a website in dotUSD
+PASS refused after switching: back in the coin that was paid
+PASS taking back the other coin: refused (Nothing)
+PASS a website in some other coin: refused (BadCoin)
+PASS the next month of the website in dotUSD
+PASS the same amount in the other coin: refused (BidTooLow(25200000))
+PASS outbid in the other coin: USDC back in full
+PASS the winner paid in dotUSD and rents in dotUSD
+PASS nothing stays behind in either coin
+
+== subnames
+gas new subname 201211n
+PASS the tenant makes shop.winkel; it belongs to our contract
+PASS payments to the subname go to the tenant, not to our contract
+PASS someone else changes a subname: refused (NotTenant)
+PASS a subname on a name nobody rents: refused (NotTenant)
+PASS a wrong name above it: refused (Error(wrong parent))
+PASS removing one that is not there: refused (NoSuchSub)
+PASS another wallet for payments counts for the subnames too
+PASS the tenant publishes as the server: refused (NotPublisher)
+PASS someone else clears the subnames of the website: refused (NotCore)
+PASS the website has two subnames of its own
+PASS one page less: that subname is empty
+PASS the website ends: its subnames go, the one of the tenant stays
+PASS the server publishes a subname without a website: refused (SiteOff)
+PASS an 11th subname: refused (TooManySubs)
+PASS a subname with a link that is too long: refused (TooLong)
+gas takeover with 10 subnames and 12 texts 1017007n
+PASS another tenant: every subname is empty
+PASS the old tenant sets a subname: refused (NotTenant)
+PASS the new tenant starts afresh
+PASS blocked: the subnames are off too
+PASS a subname on a blocked name: refused (IsBlocked)
+
+== short names: granted or brought in
+PASS bringing in a name we do not hold: refused (NotFree)
+PASS a stranger brings in a name: refused (NotManager)
+PASS an own price below 24: refused (BadValue)
+PASS a granted short name comes into the service
+PASS twice: refused (Taken)
+PASS renting it round the bidding: refused (Taken)
+PASS renting before the bidding is over: refused (OnlyBids)
+PASS a bid below its own price: refused (BidTooLow(250000000))
+PASS Ann wins abc for 250 and pays 120 a year
+PASS bringing in a rented name: refused (Taken)
+PASS a name somebody sent to us: emptied, and up for bids
+PASS no bids: for rent at the normal price
+PASS taken out and brought in again: still once in the list
+
+227 passed, 0 failed

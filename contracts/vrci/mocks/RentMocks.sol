@@ -99,23 +99,51 @@ contract RentMockDotns {
     clears++;
   }
 
+  struct SubnodeRecord {
+    bytes32 parentNode;
+    string subLabel;
+    string parentLabel;
+    address owner;
+    bool persist;
+  }
+
+  /// As in dotNS: the record of a subname keeps its own owner, also when the name above it moves.
+  mapping(bytes32 => address) public subOwner;
+
+  function setSubnodeOwner(SubnodeRecord calldata r) external returns (bytes32 n) {
+    require(msg.sender == _owner[uint256(r.parentNode)], "not owner");
+    require(r.persist && keccak256(abi.encodePacked(tld, keccak256(bytes(r.parentLabel)))) == r.parentNode, "wrong parent");
+    n = keccak256(abi.encodePacked(r.parentNode, keccak256(bytes(r.subLabel))));
+    subOwner[n] = r.owner;
+    delete resolver[n];
+  }
+
+  /// A name that governance granted: no deposit, straight to its owner.
+  function grant(string calldata label, address to) external {
+    _owner[uint256(keccak256(abi.encodePacked(tld, keccak256(bytes(label)))))] = to;
+  }
+
+  function _may(bytes32 node) private view returns (bool) {
+    return msg.sender == _owner[uint256(node)] || msg.sender == subOwner[node];
+  }
+
   function setResolver(bytes32 node, address r) external {
-    require(msg.sender == _owner[uint256(node)], "not owner");
+    require(_may(node), "not owner");
     resolver[node] = r;
   }
 
   function setAddress(bytes32 node, address a) external {
-    require(msg.sender == _owner[uint256(node)], "not owner");
+    require(_may(node), "not owner");
     addressOf[node] = a;
   }
 
   function setContenthash(bytes32 node, bytes calldata h) external {
-    require(msg.sender == _owner[uint256(node)], "not owner");
+    require(_may(node), "not owner");
     contenthash[node] = h;
   }
 
   function setText(bytes32 node, string calldata k, string calldata v) external {
-    require(msg.sender == _owner[uint256(node)], "not owner");
+    require(_may(node), "not owner");
     text[node][k] = v;
   }
 }

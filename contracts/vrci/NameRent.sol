@@ -3,13 +3,15 @@ pragma solidity 0.8.19;
 
 /// @title NameRent
 /// @notice Rent a dotNS name per month or per year. The names stay with this service (in NameLink); a tenant decides what
-/// a name points to. Rent is taken in USDC from the wallet of the tenant, at most once per period and never more than
-/// the rent agreed at the start. Anybody may run the daily job (`collect`, `settle`): it can only do what is due.
+/// a name points to. Rent is taken from the wallet of the tenant, at most once per period and never more than the rent
+/// agreed at the start, in the coin the tenant chose: USDC or dotUSD, one for one. Anybody may run the daily job (`collect`, `settle`): it can only do what is due.
 /// - Not paid: the name keeps working for the time to top up, then the lease ends.
 /// - A name that came back is in quarantine. In that time people can only bid, never below MIN_BID. A bid is a one-time
 ///   amount for the right to rent; the rent comes on top. The managers may give such a name its own price.
 /// - Others can make an offer on a rented name. Only the tenant can accept it, and receives the full offer.
-/// - Website: an extra subscription in a contract of its own (NameWeb), with its own permission for USDC. That contract may
+/// - A name that did not come from a tenant (a short name that dotNS granted to NameLink, or one that was sent to it) is
+///   brought in by a manager (`adopt`) and starts with the same bidding.
+/// - Website: an extra subscription in a contract of its own (NameWeb), with its own permissions. That contract may
 ///   set the website of a rented name, nothing else.
 /// - The owner can never take a name from a tenant who pays, nor raise the rent of a running lease.
 
@@ -78,6 +80,8 @@ contract NameRent {
     /// Counts the tenants of this name; an offer belongs to one of them.
     uint32 round;
     Rates rates;
+    /// The coin the rent is paid in.
+    address coin;
   }
 
   struct Freed {
@@ -96,6 +100,7 @@ contract NameRent {
     uint128 rent;
     uint256 entry;
     Rates rates;
+    address coin;
   }
 
   struct Offer {
@@ -110,6 +115,7 @@ contract NameRent {
     uint128 fee;
     uint256 entry;
     Rates rates;
+    address coin;
   }
 
   struct FeeTier {
@@ -125,14 +131,16 @@ contract NameRent {
     Bid bid;
   }
 
-  /// A bid is never below 24 USDC (6 decimals).
+  /// A bid is never below 24 (both coins have 6 decimals).
   uint128 public constant MIN_BID = 24_000_000;
   uint128 public constant BID_STEP = 1_000_000;
   uint40 public constant LATE_BID = 10 minutes;
   uint16 public constant MAX_BPS = 10_000;
   uint16 public constant MAX_FEE_BPS = 2_500;
 
-  IERC20Rent public immutable usdc;
+  /// The two coins of the service, fixed for good: USDC and dotUSD. They count one for one.
+  address public immutable coinA;
+  address public immutable coinB;
   uint40 public immutable MONTH;
   uint40 public immutable YEAR;
   uint40 public immutable GRACE;
@@ -170,23 +178,23 @@ contract NameRent {
   mapping(bytes32 => uint256[]) private _offersOn;
 
   /// Money that waits for its owner: outbid, offer withdrawn, or a payment that could not be delivered.
-  mapping(address => uint256) public owedUsdc;
-  mapping(address => uint256) public owedNative;
+  /// First the coin (0: the coin of the network), then the person.
+  mapping(address => mapping(address => uint256)) public owed;
 
   uint256 private _lock = 1;
 
-  event Rented(bytes32 indexed node, string label, address indexed tenant, bool yearly, uint128 rent, uint256 entry, uint128 upfront, uint40 paidUntil);
-  event Collected(bytes32 indexed node, address indexed tenant, uint128 amount, uint40 paidUntil);
+  event Rented(bytes32 indexed node, string label, address indexed tenant, bool yearly, uint128 rent, uint256 entry, uint128 upfront, uint40 paidUntil, address coin);
+  event Collected(bytes32 indexed node, address indexed tenant, uint128 amount, uint40 paidUntil, address coin);
   event Missed(bytes32 indexed node, address indexed tenant, uint40 endsAt);
-  event PlanSet(bytes32 indexed node, bool yearly, bool stopped);
-  /// reason 1: the tenant stopped, 2: not paid.
+  event PlanSet(bytes32 indexed node, bool yearly, bool stopped, address coin);
+  /// reason 1: the tenant stopped, 2: not paid, 3: brought in by a manager.
   event CameFree(bytes32 indexed node, string label, address indexed oldTenant, uint8 reason, uint40 quarantineEnds);
   event PriceSet(bytes32 indexed node, uint128 minBid, uint128 month, uint128 year, address by);
-  event BidPlaced(bytes32 indexed node, address indexed bidder, uint128 amount, uint40 ends);
-  event BidReturned(bytes32 indexed node, address indexed bidder, uint128 amount);
-  event OfferMade(uint256 indexed id, bytes32 indexed node, address indexed bidder, uint128 amount, uint40 expires);
+  event BidPlaced(bytes32 indexed node, address indexed bidder, uint128 amount, uint40 ends, address coin);
+  event BidReturned(bytes32 indexed node, address indexed bidder, uint128 amount, address coin);
+  event OfferMade(uint256 indexed id, bytes32 indexed node, address indexed bidder, uint128 amount, uint40 expires, address coin);
   event OfferWithdrawn(uint256 indexed id);
-  event OfferAccepted(uint256 indexed id, bytes32 indexed node, address indexed oldTenant, address newTenant, uint128 amount, uint128 fee);
+  event OfferAccepted(uint256 indexed id, bytes32 indexed node, address indexed oldTenant, address newTenant, uint128 amount, uint128 fee, address coin);
   event Blocked(bytes32 indexed node, bool blocked);
   event SettingsChanged();
   event LinkProposed(address link, uint40 from);
@@ -200,6 +208,7 @@ contract NameRent {
   error NotManager();
   error NotTenant();
   error BadValue();
+  error BadCoin();
   error Paused();
   error Taken();
   error NotFree();
@@ -240,12 +249,12 @@ contract NameRent {
     _lock = 1;
   }
 
-  constructor(address owner_, address feeTo_, address usdc_, Times memory t, Rates memory rates_, FeeTier[] memory tiers_) {
-    if (owner_ == address(0) || feeTo_ == address(0) || usdc_ == address(0)) revert BadValue();
+  constructor(address owner_, address feeTo_, address[2] memory coins_, Times memory t, Rates memory rates_, FeeTier[] memory tiers_) {
+    if (owner_ == address(0) || feeTo_ == address(0) || coins_[0] == address(0) || coins_[1] == address(0)) revert BadValue();
     if (t.month == 0 || t.year < t.month || t.grace == 0 || t.quarantine == 0 || t.review > t.quarantine) revert BadValue();
     owner = owner_;
     feeTo = feeTo_;
-    usdc = IERC20Rent(usdc_);
+    (coinA, coinB) = (coins_[0], coins_[1]);
     (MONTH, YEAR, GRACE, QUARANTINE, REVIEW, LINK_DELAY) = (t.month, t.year, t.grace, t.quarantine, t.review, t.linkDelay);
     _checkRates(rates_);
     rates = rates_;
@@ -253,16 +262,20 @@ contract NameRent {
     emit OwnershipTransferred(address(0), owner_);
   }
 
+  function _known(address coin) private view {
+    if (coin != coinA && coin != coinB) revert BadCoin();
+  }
+
   // ---------- rent a name ----------
 
   /// @notice Rent a name that nobody has. The tenant pays the dotNS deposit (msg.value) and the first period.
   /// @param code a discount code (0: none), for the first period only
   /// @param maxRent the most the tenant agreed to pay for the first period
-  function rentNew(string calldata label, bool yearly, bytes32 secret, uint256 maxPrice, uint256 version, bytes32 code, uint128 maxRent) external payable locked {
+  function rentNew(string calldata label, bool yearly, bytes32 secret, uint256 maxPrice, uint256 version, bytes32 code, uint128 maxRent, address coin) external payable locked {
     if (paused || closed) revert Paused();
     INameLink l = link;
     bytes32 node = l.nodeOf(label);
-    if (_leases[node].round != 0) revert Taken();
+    if (bytes(_label[node]).length != 0) revert Taken();
     uint256 entry = l.depositOf(label);
     if (msg.value != entry) revert WrongEntry(entry);
     Rates memory r = rates;
@@ -271,8 +284,8 @@ contract NameRent {
     _nodes.push(node);
     _label[node] = label;
     linkOf[node] = l;
-    _start(node, msg.sender, yearly, r, first, entry, 0);
-    if (first != 0 && !_pull(msg.sender, feeTo, first)) revert NotPaid();
+    _start(node, msg.sender, yearly, r, first, entry, 0, coin);
+    if (first != 0 && !_pull(coin, msg.sender, feeTo, first)) revert NotPaid();
     // The secret is bound to the tenant: nobody can copy a pending registration and rent the name first.
     l.register{value: msg.value}(node, label, secretFor(msg.sender, secret), maxPrice, version);
     l.point(node, msg.sender);
@@ -285,7 +298,7 @@ contract NameRent {
 
   /// @notice Rent a name that came back and had no bid in its quarantine: its own price (if any), the entry amount and
   /// the first period.
-  function rentAgain(bytes32 node, bool yearly, uint128 maxTotal) external payable locked {
+  function rentAgain(bytes32 node, bool yearly, uint128 maxTotal, address coin) external payable locked {
     if (paused || closed) revert Paused();
     Freed memory f = _freed[node];
     if (f.at == 0) revert NotFree();
@@ -297,30 +310,34 @@ contract NameRent {
     uint128 first = yearly ? r.year : r.month;
     uint128 total = first + f.minBid;
     if (total > maxTotal) revert PriceChanged(total);
-    _start(node, msg.sender, yearly, r, first, entry, f.minBid);
-    if (!_pull(msg.sender, feeTo, total)) revert NotPaid();
+    _start(node, msg.sender, yearly, r, first, entry, f.minBid, coin);
+    if (!_pull(coin, msg.sender, feeTo, total)) revert NotPaid();
     linkOf[node].point(node, msg.sender);
     _give(feeTo, entry);
   }
 
-  function _start(bytes32 node, address tenant, bool yearly, Rates memory r, uint128 first, uint256 entry, uint128 upfront) private {
+  function _start(bytes32 node, address tenant, bool yearly, Rates memory r, uint128 first, uint256 entry, uint128 upfront, address coin) private {
+    _known(coin);
     Lease storage l = _leases[node];
     l.tenant = tenant;
     l.yearly = yearly;
     l.stopped = false;
     l.round += 1;
     l.rates = r;
+    l.coin = coin;
     l.paidUntil = uint40(block.timestamp) + (yearly ? YEAR : MONTH);
     delete _freed[node];
-    emit Rented(node, _label[node], tenant, yearly, first, entry, upfront, l.paidUntil);
+    emit Rented(node, _label[node], tenant, yearly, first, entry, upfront, l.paidUntil, coin);
   }
 
-  /// @notice Month or year from the next period on, and whether it renews. Stopping is always possible.
-  function setPlan(bytes32 node, bool yearly, bool stopped) external onlyTenant(node) {
+  /// @notice Month or year and the coin from the next period on, and whether it renews. Stopping is always possible.
+  function setPlan(bytes32 node, bool yearly, bool stopped, address coin) external onlyTenant(node) {
+    _known(coin);
     Lease storage l = _leases[node];
     l.yearly = yearly;
     l.stopped = stopped;
-    emit PlanSet(node, yearly, stopped);
+    l.coin = coin;
+    emit PlanSet(node, yearly, stopped, coin);
   }
 
   // ---------- the daily job: anybody may run it ----------
@@ -340,9 +357,9 @@ contract NameRent {
       return;
     }
     uint128 rent = l.yearly ? l.rates.year : l.rates.month;
-    if (_pull(tenant, feeTo, rent)) {
+    if (_pull(l.coin, tenant, feeTo, rent)) {
       l.paidUntil += l.yearly ? YEAR : MONTH;
-      emit Collected(node, tenant, rent, l.paidUntil);
+      emit Collected(node, tenant, rent, l.paidUntil, l.coin);
     } else if (block.timestamp >= l.paidUntil + GRACE) {
       _free(node, 2);
     } else {
@@ -356,14 +373,40 @@ contract NameRent {
     l.tenant = address(0);
     l.paidUntil = 0;
     l.blocked = false;
-    Freed storage f = _freed[node];
-    f.at = uint40(block.timestamp);
-    f.bidEnds = uint40(block.timestamp) + QUARANTINE;
-    f.minBid = 0;
-    f.rates = Rates(0, 0);
     _endWeb(node);
+    _toBids(node, old, reason, 0, Rates(0, 0));
+  }
+
+  function _toBids(bytes32 node, address old, uint8 reason, uint128 minBid, Rates memory r) private {
+    uint40 ends = uint40(block.timestamp) + QUARANTINE;
+    _freed[node] = Freed(uint40(block.timestamp), ends, minBid, r);
     linkOf[node].wipe(node);
-    emit CameFree(node, _label[node], old, reason, f.bidEnds);
+    emit CameFree(node, _label[node], old, reason, ends);
+  }
+
+  /// @notice Bring in a name that NameLink already holds: one that dotNS granted to it, or that its owner sent to it. It
+  /// starts like a name that came back: first only bids, with its own price if there is one.
+  /// @dev Whoever sends a name has to empty it first: NameLink does not know which texts and subnames it carried.
+  function adopt(string calldata label, uint128 minBid, uint128 month, uint128 year) external locked {
+    _onlyManager();
+    _checkOwn(minBid, month, year);
+    bytes32 node = link.nodeOf(label);
+    if (_leases[node].tenant != address(0) || _freed[node].at != 0) revert Taken();
+    if (!link.holds(node)) revert NotFree();
+    if (bytes(_label[node]).length == 0) {
+      _nodes.push(node);
+      _label[node] = label;
+    }
+    linkOf[node] = link;
+    _toBids(node, address(0), 3, minBid, Rates(month, year));
+  }
+
+  function _onlyManager() private view {
+    if (!isManager[msg.sender] && msg.sender != owner) revert NotManager();
+  }
+
+  function _checkOwn(uint128 minBid, uint128 month, uint128 year) private pure {
+    if ((minBid != 0 && minBid < MIN_BID) || minBid > 1e15 || month > 1e13 || year > 1e13) revert BadValue();
   }
 
   // ---------- a name that came back: own price and bids ----------
@@ -371,10 +414,10 @@ contract NameRent {
   /// @notice Own price of a name that came back: the least bid (0: none, then MIN_BID counts) and its own rent (0: the
   /// normal rent). After the review time only while there is no bid. A bid that is there already is paid back in full.
   function setPrice(bytes32 node, uint128 minBid, uint128 month, uint128 year) external locked {
-    if (!isManager[msg.sender] && msg.sender != owner) revert NotManager();
+    _onlyManager();
     Freed storage f = _freed[node];
     if (f.at == 0) revert NotFree();
-    if ((minBid != 0 && minBid < MIN_BID) || minBid > 1e15 || month > 1e13 || year > 1e13) revert BadValue();
+    _checkOwn(minBid, month, year);
     if (_bids[node].bidder != address(0)) {
       if (block.timestamp >= f.at + REVIEW) revert HasBid();
       _returnBid(node);
@@ -397,7 +440,8 @@ contract NameRent {
   /// @notice Bid for the right to rent a name in quarantine. The bid, the first period and the entry amount are kept here
   /// until the end, so the winner can always pay; whoever is outbid gets everything back (withdraw).
   /// @param maxRent the most the bidder agreed to pay per period
-  function bid(bytes32 node, bool yearly, uint128 amount, uint128 maxRent) external payable locked {
+  function bid(bytes32 node, bool yearly, uint128 amount, uint128 maxRent, address coin) external payable locked {
+    _known(coin);
     if (closed) revert Paused();
     Freed storage f = _freed[node];
     if (f.at == 0) revert NotFree();
@@ -410,18 +454,18 @@ contract NameRent {
     uint128 rent = yearly ? r.year : r.month;
     if (rent > maxRent) revert PriceChanged(rent);
     if (_bids[node].bidder != address(0)) _returnBid(node);
-    _bids[node] = Bid(msg.sender, yearly, amount, rent, entry, r);
+    _bids[node] = Bid(msg.sender, yearly, amount, rent, entry, r, coin);
     if (f.bidEnds < block.timestamp + LATE_BID) f.bidEnds = uint40(block.timestamp) + LATE_BID;
-    if (!_pull(msg.sender, address(this), uint256(amount) + rent)) revert NotPaid();
-    emit BidPlaced(node, msg.sender, amount, f.bidEnds);
+    if (!_pull(coin, msg.sender, address(this), uint256(amount) + rent)) revert NotPaid();
+    emit BidPlaced(node, msg.sender, amount, f.bidEnds, coin);
   }
 
   function _returnBid(bytes32 node) private {
     Bid memory b = _bids[node];
     delete _bids[node];
-    owedUsdc[b.bidder] += uint256(b.amount) + b.rent;
-    owedNative[b.bidder] += b.entry;
-    emit BidReturned(node, b.bidder, b.amount);
+    owed[b.coin][b.bidder] += uint256(b.amount) + b.rent;
+    owed[address(0)][b.bidder] += b.entry;
+    emit BidReturned(node, b.bidder, b.amount, b.coin);
   }
 
   /// @notice After the bidding the highest bidder becomes the tenant. Anybody may call this.
@@ -430,17 +474,18 @@ contract NameRent {
     if (b.bidder == address(0)) revert NoBid();
     if (block.timestamp < _freed[node].bidEnds) revert BiddingOpen();
     delete _bids[node];
-    _start(node, b.bidder, b.yearly, b.rates, b.rent, b.entry, b.amount);
-    if (!usdc.transfer(feeTo, uint256(b.amount) + b.rent)) revert NotPaid();
+    _start(node, b.bidder, b.yearly, b.rates, b.rent, b.entry, b.amount, b.coin);
+    if (!IERC20Rent(b.coin).transfer(feeTo, uint256(b.amount) + b.rent)) revert NotPaid();
     linkOf[node].point(node, b.bidder);
     _give(feeTo, b.entry);
   }
 
   // ---------- offers on a rented name ----------
 
-  /// @notice Offer the tenant money to take over the lease. The USDC stays in the wallet of the bidder until the tenant
+  /// @notice Offer the tenant money to take over the lease. The money stays in the wallet of the bidder until the tenant
   /// accepts; the entry amount is kept here and comes back when the offer is withdrawn.
-  function makeOffer(bytes32 node, uint128 amount, bool yearly, uint40 expires) external payable locked returns (uint256 id) {
+  function makeOffer(bytes32 node, uint128 amount, bool yearly, uint40 expires, address coin) external payable locked returns (uint256 id) {
+    _known(coin);
     if (closed) revert Paused();
     Lease storage l = _leases[node];
     if (l.tenant == address(0)) revert NotFree();
@@ -448,9 +493,9 @@ contract NameRent {
     uint256 entry = entryOf(node);
     if (msg.value != entry) revert WrongEntry(entry);
     id = _offers.length;
-    _offers.push(Offer(node, msg.sender, expires, l.round, yearly, true, amount, feeFor(amount), entry, ratesOf(node)));
+    _offers.push(Offer(node, msg.sender, expires, l.round, yearly, true, amount, feeFor(amount), entry, ratesOf(node), coin));
     _offersOn[node].push(id);
-    emit OfferMade(id, node, msg.sender, amount, expires);
+    emit OfferMade(id, node, msg.sender, amount, expires, coin);
   }
 
   function withdrawOffer(uint256 id) external locked {
@@ -478,12 +523,13 @@ contract NameRent {
     l.stopped = false;
     l.round += 1;
     l.rates = o.rates;
+    l.coin = o.coin;
     _endWeb(node);
-    if (!_pull(o.bidder, msg.sender, o.amount)) revert NotPaid();
-    if (fee != 0 && !_pull(o.bidder, feeTo, fee)) revert NotPaid();
+    if (!_pull(o.coin, o.bidder, msg.sender, o.amount)) revert NotPaid();
+    if (fee != 0 && !_pull(o.coin, o.bidder, feeTo, fee)) revert NotPaid();
     linkOf[node].wipe(node);
     linkOf[node].point(node, o.bidder);
-    emit OfferAccepted(id, node, msg.sender, o.bidder, o.amount, fee);
+    emit OfferAccepted(id, node, msg.sender, o.bidder, o.amount, fee, o.coin);
     _give(feeTo, o.entry);
   }
 
@@ -542,22 +588,20 @@ contract NameRent {
 
   // ---------- money ----------
 
-  /// @notice Take back what waits here for you.
-  function withdraw() external locked {
-    uint256 u = owedUsdc[msg.sender];
-    uint256 n = owedNative[msg.sender];
-    if (u == 0 && n == 0) revert Nothing();
-    owedUsdc[msg.sender] = 0;
-    owedNative[msg.sender] = 0;
-    if (u != 0 && !usdc.transfer(msg.sender, u)) revert NotPaid();
-    if (n != 0) {
+  /// @notice Take back what waits here for you, per coin (0: the coin of the network). Apart, so a fault in one coin never
+  /// holds up another.
+  function withdraw(address coin) external locked {
+    uint256 n = owed[coin][msg.sender];
+    if (n == 0) revert Nothing();
+    owed[coin][msg.sender] = 0;
+    if (coin == address(0)) {
       (bool ok, ) = msg.sender.call{value: n}("");
       if (!ok) revert NotPaid();
-    }
+    } else if (!IERC20Rent(coin).transfer(msg.sender, n)) revert NotPaid();
   }
 
-  function _pull(address from, address to, uint256 amount) private returns (bool) {
-    try usdc.transferFrom(from, to, amount) returns (bool ok) {
+  function _pull(address coin, address from, address to, uint256 amount) private returns (bool) {
+    try IERC20Rent(coin).transferFrom(from, to, amount) returns (bool ok) {
       return ok;
     } catch {
       return false;
@@ -568,7 +612,7 @@ contract NameRent {
   function _give(address to, uint256 amount) private {
     if (amount == 0) return;
     (bool ok, ) = to.call{value: amount}("");
-    if (!ok) owedNative[to] += amount;
+    if (!ok) owed[address(0)][to] += amount;
   }
 
   function _discounted(uint128 rent, bytes32 code) private returns (uint128) {

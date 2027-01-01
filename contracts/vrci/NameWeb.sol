@@ -2,8 +2,8 @@
 pragma solidity 0.8.19;
 
 /// @title NameWeb
-/// @notice The website of a rented name, as a subscription next to the rent (NameRent). The tenant pays in USDC per month
-/// or per year, with a permission for this contract alone.
+/// @notice The website of a rented name, as a subscription next to the rent (NameRent). The tenant pays per month or per
+/// year in USDC or dotUSD, one for one, with a permission for this contract alone.
 /// - Price: a fixed part, that never changes while the website runs, and a storage part for everybody that follows what
 ///   the network charges. A new storage part is announced NOTICE in advance and counts from the next period. It has no
 ///   maximum: a tenant who does not want it stops in time.
@@ -12,6 +12,7 @@ pragma solidity 0.8.19;
 ///   gets everything back.
 /// - The publisher (a server) can put a page on a name with a running website, and refuse a new order. It cannot take
 ///   money, except the storage fee once the page is there: it paid the network for it.
+/// - Subnames (shop.name.dot) are part of the website and cost nothing extra.
 /// - When the lease ends, the website ends.
 
 interface IERC20Web {
@@ -24,6 +25,12 @@ interface INameRent {
   function setWebsite(bytes32 node, bytes calldata hash) external;
   function owner() external view returns (address);
   function feeTo() external view returns (address);
+  function linkOf(bytes32 node) external view returns (INameLinkWeb);
+}
+
+interface INameLinkWeb {
+  function setSub(bytes32 node, string calldata label, string calldata sub, bytes calldata hash) external;
+  function clearWebSubs(bytes32 node) external;
 }
 
 contract NameWeb {
@@ -61,13 +68,17 @@ contract NameWeb {
     uint256 setup;
     /// Empty: the standard card. Else what the server has to show, such as the code of a design.
     string page;
+    /// The coin of the next payment, and the coin of the last one.
+    address coin;
+    address paidIn;
   }
 
   uint256 public constant MAX_PAGE_BYTES = 512;
   uint128 public constant MAX_RATE = 1e13;
 
   INameRent public immutable core;
-  IERC20Web public immutable usdc;
+  address public immutable coinA;
+  address public immutable coinB;
   uint40 public immutable MONTH;
   uint40 public immutable YEAR;
   uint40 public immutable GRACE;
@@ -85,19 +96,20 @@ contract NameWeb {
   uint256 public setupFee;
 
   mapping(bytes32 => Site) private _sites;
-  mapping(address => uint256) public owedUsdc;
-  mapping(address => uint256) public owedNative;
+  /// First the coin (0: the coin of the network), then the person.
+  mapping(address => mapping(address => uint256)) public owed;
   uint256 private _lock = 1;
 
-  event Ordered(bytes32 indexed node, address indexed tenant, bool yearly, uint128 paid, uint256 setup);
+  event Ordered(bytes32 indexed node, address indexed tenant, bool yearly, uint128 paid, uint256 setup, address coin);
   event Live(bytes32 indexed node, uint40 paidUntil);
   event Published(bytes32 indexed node, bytes hash);
+  event SubPublished(bytes32 indexed node, string sub, bytes hash);
   event PageSet(bytes32 indexed node);
-  event Collected(bytes32 indexed node, uint128 amount, uint40 paidUntil);
+  event Collected(bytes32 indexed node, uint128 amount, uint40 paidUntil, address coin);
   event Missed(bytes32 indexed node, uint40 endsAt);
-  event PlanSet(bytes32 indexed node, bool yearly, bool stopped);
+  event PlanSet(bytes32 indexed node, bool yearly, bool stopped, address coin);
   event Ended(bytes32 indexed node);
-  event Refunded(bytes32 indexed node, address indexed tenant, uint256 amount, uint256 setup);
+  event Refunded(bytes32 indexed node, address indexed tenant, uint256 amount, uint256 setup, address coin);
   event StorageRatesProposed(uint128 month, uint128 year, uint40 from, string reason);
   event SettingsChanged();
 
@@ -106,6 +118,7 @@ contract NameWeb {
   error NotPublisher();
   error NotCore();
   error BadValue();
+  error BadCoin();
   error Paused();
   error IsBlocked();
   error SiteOn();
@@ -132,11 +145,11 @@ contract NameWeb {
   }
 
   /// @dev The owner and the income account are those of NameRent, also after they change there.
-  constructor(address core_, address usdc_, address publisher_, Times memory t, Rates memory rates_, uint256 setupFee_) {
-    if (core_ == address(0) || usdc_ == address(0)) revert BadValue();
+  constructor(address core_, address[2] memory coins_, address publisher_, Times memory t, Rates memory rates_, uint256 setupFee_) {
+    if (core_ == address(0) || coins_[0] == address(0) || coins_[1] == address(0)) revert BadValue();
     if (t.month == 0 || t.year < t.month || t.grace == 0 || t.notice == 0) revert BadValue();
     core = INameRent(core_);
-    usdc = IERC20Web(usdc_);
+    (coinA, coinB) = (coins_[0], coins_[1]);
     publisher = publisher_;
     (MONTH, YEAR, GRACE, NOTICE) = (t.month, t.year, t.grace, t.notice);
     _setRates(rates_);
@@ -180,8 +193,13 @@ contract NameWeb {
 
   // ---------- the tenant ----------
 
-  /// @notice Order a website: the first period in USDC and once the storage fee (msg.value).
-  function start(bytes32 node, bool yearly, string calldata page, uint128 maxPrice) external payable locked {
+  function _known(address coin) private view {
+    if (coin != coinA && coin != coinB) revert BadCoin();
+  }
+
+  /// @notice Order a website: the first period and once the storage fee (msg.value).
+  function start(bytes32 node, bool yearly, string calldata page, uint128 maxPrice, address coin) external payable locked {
+    _known(coin);
     if (paused) revert Paused();
     (address tenant, uint32 round, bool blocked) = core.tenantOf(node);
     if (tenant != msg.sender) revert NotTenant();
@@ -193,10 +211,10 @@ contract NameWeb {
     uint40 at = uint40(block.timestamp);
     uint128 price = priceAt(rates, yearly, at);
     if (price > maxPrice) revert PriceChanged(price);
-    _sites[node] = Site(tenant, round, true, yearly, false, false, at, at + (yearly ? YEAR : MONTH), rates, price, msg.value, "");
+    _sites[node] = Site(tenant, round, true, yearly, false, false, at, at + (yearly ? YEAR : MONTH), rates, price, msg.value, "", coin, coin);
     _setPage(node, page);
-    if (!_pull(tenant, address(this), price)) revert NotPaid();
-    emit Ordered(node, tenant, yearly, price, msg.value);
+    if (!_pull(coin, tenant, address(this), price)) revert NotPaid();
+    emit Ordered(node, tenant, yearly, price, msg.value, coin);
   }
 
   modifier onlyTenant(bytes32 node) {
@@ -215,10 +233,12 @@ contract NameWeb {
     emit PageSet(node);
   }
 
-  function setPlan(bytes32 node, bool yearly, bool stopped) external onlyTenant(node) {
+  function setPlan(bytes32 node, bool yearly, bool stopped, address coin) external onlyTenant(node) {
+    _known(coin);
     _sites[node].yearly = yearly;
     _sites[node].stopped = stopped;
-    emit PlanSet(node, yearly, stopped);
+    _sites[node].coin = coin;
+    emit PlanSet(node, yearly, stopped, coin);
   }
 
   /// @notice An order that is not online yet: everything goes back. The server or the owner can refuse it at once, the
@@ -232,18 +252,15 @@ contract NameWeb {
     _end(node);
   }
 
-  /// @notice Take back what waits here for you.
-  function withdraw() external locked {
-    uint256 u = owedUsdc[msg.sender];
-    uint256 n = owedNative[msg.sender];
-    if (u == 0 && n == 0) revert Nothing();
-    owedUsdc[msg.sender] = 0;
-    owedNative[msg.sender] = 0;
-    if (u != 0 && !usdc.transfer(msg.sender, u)) revert NotPaid();
-    if (n != 0) {
+  /// @notice Take back what waits here for you, per coin (0: the coin of the network).
+  function withdraw(address coin) external locked {
+    uint256 n = owed[coin][msg.sender];
+    if (n == 0) revert Nothing();
+    owed[coin][msg.sender] = 0;
+    if (coin == address(0)) {
       (bool ok, ) = msg.sender.call{value: n}("");
       if (!ok) revert NotPaid();
-    }
+    } else if (!IERC20Web(coin).transfer(msg.sender, n)) revert NotPaid();
   }
 
   // ---------- the daily job: anybody may run it ----------
@@ -256,11 +273,12 @@ contract NameWeb {
     uint128 price = priceAt(s.rates, s.yearly, s.paidUntil);
     if (!s.live || s.stopped) {
       _off(node);
-    } else if (_pull(s.tenant, core.feeTo(), price)) {
+    } else if (_pull(s.coin, s.tenant, core.feeTo(), price)) {
       s.from = s.paidUntil;
       s.paidUntil += s.yearly ? YEAR : MONTH;
       s.paid = price;
-      emit Collected(node, price, s.paidUntil);
+      s.paidIn = s.coin;
+      emit Collected(node, price, s.paidUntil, s.coin);
     } else if (block.timestamp >= s.paidUntil + GRACE) {
       _off(node);
     } else {
@@ -283,13 +301,22 @@ contract NameWeb {
     s.paidUntil = uint40(block.timestamp) + (s.paidUntil - s.from);
     s.from = uint40(block.timestamp);
     uint256 setup = s.setup;
+    address coin = s.paidIn;
     s.setup = 0;
     emit Live(node, s.paidUntil);
-    if (s.paid != 0 && !usdc.transfer(core.feeTo(), s.paid)) revert NotPaid();
+    if (s.paid != 0 && !IERC20Web(coin).transfer(core.feeTo(), s.paid)) revert NotPaid();
     if (setup != 0) {
       (bool ok, ) = msg.sender.call{value: setup}("");
-      if (!ok) owedNative[msg.sender] += setup;
+      if (!ok) owed[address(0)][msg.sender] += setup;
     }
+  }
+
+  /// @notice A subname that shows a page of the website (shop.name.dot), or its end ("").
+  function publishSub(bytes32 node, string calldata label, string calldata sub, bytes calldata hash) external locked {
+    if (msg.sender != publisher) revert NotPublisher();
+    if (!isOn(node)) revert SiteOff();
+    core.linkOf(node).setSub(node, label, sub, hash);
+    emit SubPublished(node, sub, hash);
   }
 
   /// @notice The storage fee of a new website. The server keeps it equal to what the network asks.
@@ -310,23 +337,24 @@ contract NameWeb {
   function _off(bytes32 node) private {
     _end(node);
     core.setWebsite(node, "");
+    core.linkOf(node).clearWebSubs(node);
   }
 
   function _end(bytes32 node) private {
     Site storage s = _sites[node];
     if (!s.on) return;
     if (!s.live) {
-      owedUsdc[s.tenant] += s.paid;
-      owedNative[s.tenant] += s.setup;
-      emit Refunded(node, s.tenant, s.paid, s.setup);
+      owed[s.paidIn][s.tenant] += s.paid;
+      owed[address(0)][s.tenant] += s.setup;
+      emit Refunded(node, s.tenant, s.paid, s.setup, s.paidIn);
     }
     delete _sites[node];
     emit Ended(node);
   }
 
-  function _pull(address from, address to, uint256 amount) private returns (bool) {
+  function _pull(address coin, address from, address to, uint256 amount) private returns (bool) {
     if (amount == 0) return true;
-    try usdc.transferFrom(from, to, amount) returns (bool ok) {
+    try IERC20Web(coin).transferFrom(from, to, amount) returns (bool ok) {
       return ok;
     } catch {
       return false;
@@ -375,7 +403,7 @@ contract NameWeb {
     Site memory s = _sites[node];
     uint256 left = block.timestamp < s.paidUntil ? (uint256(s.paid) * (s.paidUntil - block.timestamp)) / (s.paidUntil - s.from) : 0;
     _off(node);
-    if (!_pull(msg.sender, s.tenant, left)) revert NotPaid();
-    emit Refunded(node, s.tenant, left, 0);
+    if (!_pull(s.paidIn, msg.sender, s.tenant, left)) revert NotPaid();
+    emit Refunded(node, s.tenant, left, 0, s.paidIn);
   }
 }

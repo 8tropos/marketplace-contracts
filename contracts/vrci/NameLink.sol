@@ -5,6 +5,8 @@ pragma solidity 0.8.19;
 /// @notice Holds the dotNS names of the rental service and is the only part that talks to dotNS. NameRent decides, this
 /// contract carries out. It is separate because dotNS itself can change: NameRent can move the names to a new NameLink
 /// after a waiting time, while the leases and the permissions of the tenants stay where they are.
+/// Subnames (shop.name.dot) always belong to this contract, never to a tenant: dotNS lets the owner of a subname keep it
+/// when the name above it gets someone else. The tenant, and the website service, set what a subname shows.
 /// Uses only dotNS functions that exist in 1.1.0 (Polkadot) and 2.0.1 (Paseo). `clear` (2.0) is tried, never needed.
 
 interface IDotnsControllerLink {
@@ -26,6 +28,15 @@ interface IDotnsRegistrarLink {
 }
 
 interface IDotnsRegistryLink {
+  struct SubnodeRecord {
+    bytes32 parentNode;
+    string subLabel;
+    string parentLabel;
+    address owner;
+    bool persist;
+  }
+
+  function setSubnodeOwner(SubnodeRecord calldata r) external returns (bytes32);
   function resolver(bytes32 node) external view returns (address);
   function setResolver(bytes32 node, address resolver) external;
   function clear(bytes32 node) external;
@@ -38,15 +49,29 @@ interface IDotnsResolverLink {
 
 interface IDotnsAddressLink {
   function setAddress(bytes32 node, address value) external;
+  function addressOf(bytes32 node) external view returns (address);
 }
 
 interface IDotnsPriceLink {
   function price(string calldata label) external view returns (uint256);
 }
 
+interface INameRentLink {
+  function tenantOf(bytes32 node) external view returns (address tenant, uint32 round, bool blocked);
+  function web() external view returns (address);
+}
+
 contract NameLink {
+  struct Sub {
+    string label;
+    /// Set by the website service: it goes when the website goes.
+    bool web;
+  }
+
   /// Most different text records on one name. Keeps wiping a name affordable, whatever a tenant wrote.
   uint256 public constant MAX_KEYS = 12;
+  /// Most subnames on one name, for the same reason.
+  uint256 public constant MAX_SUBS = 10;
   uint256 public constant MAX_KEY_BYTES = 64;
   uint256 public constant MAX_TEXT_BYTES = 512;
   uint256 public constant MAX_HASH_BYTES = 128;
@@ -62,11 +87,18 @@ contract NameLink {
 
   mapping(bytes32 => string[]) private _keys;
   mapping(bytes32 => mapping(string => bool)) private _known;
+  mapping(bytes32 => Sub[]) private _subs;
+
+  event SubSet(bytes32 indexed node, string sub, bytes hash, bool web);
 
   error NotCore();
   error NotRegistered();
   error TooManyKeys();
   error TooLong();
+  error NotTenant();
+  error IsBlocked();
+  error TooManySubs();
+  error NoSuchSub();
 
   modifier onlyCore() {
     if (msg.sender != core) revert NotCore();
@@ -113,9 +145,71 @@ contract NameLink {
 
   /// @notice Where payments to the name go. Without this they would go to the owner of the name: this contract.
   function point(bytes32 node, address to) external onlyCore {
+    _point(node, to);
+    Sub[] storage s = _subs[node];
+    for (uint256 i = 0; i < s.length; i++) _point(subNode(node, s[i].label), to);
+  }
+
+  function _point(bytes32 node, address to) private {
     if (registry.resolver(node) != address(addresses)) registry.setResolver(node, address(addresses));
     addresses.setAddress(node, to);
   }
+
+  // ---------- subnames ----------
+
+  function subNode(bytes32 node, string memory sub) public pure returns (bytes32) {
+    return keccak256(abi.encodePacked(node, keccak256(bytes(sub))));
+  }
+
+  function subsOf(bytes32 node) external view returns (Sub[] memory) {
+    return _subs[node];
+  }
+
+  /// @notice What a subname shows; an empty hash removes it. Only the tenant or the website service of that moment.
+  /// @param label the name itself, without what comes after the dot; dotNS checks that it belongs to `node`
+  function setSub(bytes32 node, string calldata label, string calldata sub, bytes calldata hash) external {
+    (address tenant, , bool blocked) = INameRentLink(core).tenantOf(node);
+    bool web = msg.sender == INameRentLink(core).web();
+    if (!web && (tenant == address(0) || msg.sender != tenant)) revert NotTenant();
+    if (hash.length > MAX_HASH_BYTES || bytes(sub).length > 63) revert TooLong();
+    Sub[] storage s = _subs[node];
+    uint256 i = 0;
+    while (i < s.length && keccak256(bytes(s[i].label)) != keccak256(bytes(sub))) i++;
+    if (hash.length == 0) {
+      if (i == s.length) revert NoSuchSub();
+      _removeSub(node, i);
+    } else {
+      if (blocked) revert IsBlocked();
+      bytes32 n = subNode(node, sub);
+      if (i == s.length) {
+        if (i >= MAX_SUBS) revert TooManySubs();
+        s.push(Sub(sub, web));
+        registry.setSubnodeOwner(IDotnsRegistryLink.SubnodeRecord(node, sub, label, address(this), true));
+        _point(n, addresses.addressOf(node));
+      } else {
+        s[i].web = web;
+      }
+      resolver.setContenthash(n, hash);
+    }
+    emit SubSet(node, sub, hash, web);
+  }
+
+  /// @notice The website ended: take away its subnames. What the tenant set stays.
+  function clearWebSubs(bytes32 node) external {
+    if (msg.sender != INameRentLink(core).web()) revert NotCore();
+    for (uint256 i = _subs[node].length; i > 0; i--) if (_subs[node][i - 1].web) _removeSub(node, i - 1);
+  }
+
+  function _removeSub(bytes32 node, uint256 i) private {
+    Sub[] storage s = _subs[node];
+    bytes32 n = subNode(node, s[i].label);
+    resolver.setContenthash(n, "");
+    addresses.setAddress(n, address(0));
+    if (i != s.length - 1) s[i] = s[s.length - 1];
+    s.pop();
+  }
+
+  // ---------- what the name itself shows ----------
 
   function setContenthash(bytes32 node, bytes calldata hash) external onlyCore {
     if (hash.length > MAX_HASH_BYTES) revert TooLong();
@@ -134,6 +228,7 @@ contract NameLink {
 
   /// @notice Remove everything a tenant wrote, one by one, so it also works where dotNS has no `clear`.
   function wipe(bytes32 node) external onlyCore {
+    for (uint256 i = _subs[node].length; i > 0; i--) _removeSub(node, i - 1);
     resolver.setContenthash(node, "");
     addresses.setAddress(node, address(0));
     string[] storage k = _keys[node];
