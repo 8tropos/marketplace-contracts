@@ -70,8 +70,9 @@ contract NameLink {
 
   /// Most different text records on one name. Keeps wiping a name affordable, whatever a tenant wrote.
   uint256 public constant MAX_KEYS = 12;
-  /// Most subnames on one name, for the same reason.
-  uint256 public constant MAX_SUBS = 10;
+  /// Most subnames on one name, for the same reason: taking a name back must fit in one transaction. Measured on Paseo
+  /// (1 January 2027): 4.8 MB of proof for 12 texts of the longest kind, 0.27 MB per subname, and the chain takes 8 MB.
+  uint256 public constant MAX_SUBS = 6;
   uint256 public constant MAX_KEY_BYTES = 64;
   uint256 public constant MAX_TEXT_BYTES = 512;
   uint256 public constant MAX_HASH_BYTES = 128;

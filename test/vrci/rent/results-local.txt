@@ -237,9 +237,9 @@ PASS the website has two subnames of its own
 PASS one page less: that subname is empty
 PASS the website ends: its subnames go, the one of the tenant stays
 PASS the server publishes a subname without a website: refused (SiteOff)
-PASS an 11th subname: refused (TooManySubs)
+PASS a 7th subname: refused (TooManySubs)
 PASS a subname with a link that is too long: refused (TooLong)
-gas takeover with 10 subnames and 12 texts 1017007n
+gas takeover with 6 subnames and 12 texts 933881n
 PASS another tenant: every subname is empty
 PASS the old tenant sets a subname: refused (NotTenant)
 PASS the new tenant starts afresh

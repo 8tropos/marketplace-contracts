@@ -502,13 +502,13 @@ await part("subnames", async () => {
   await call(ann, W, "setPlan", [n, false, true, C]); t = (await site("winkel")).paidUntil; await call(any, W, "collect", [n]);
   ok((await shows("menu")) === "0x" && (await shows("shop")) === HASH && (await subs()) === "shop", "the website ends: its subnames go, the one of the tenant stays");
   await no("SiteOff", server, W, "publishSub", [n, "winkel", "menu", HASH], "the server publishes a subname without a website");
-  for (let i = 1; i < 10; i++) await call(ann, L, "setSub", [n, "winkel", "s" + i, HASH]);
-  await no("TooManySubs", ann, L, "setSub", [n, "winkel", "s10", HASH], "an 11th subname");
+  for (let i = 1; i < 6; i++) await call(ann, L, "setSub", [n, "winkel", "s" + i, HASH]);
+  await no("TooManySubs", ann, L, "setSub", [n, "winkel", "s6", HASH], "a 7th subname");
   await no("TooLong", ann, L, "setSub", [n, "winkel", "s1", "0x" + "00".repeat(129)], "a subname with a link that is too long");
   for (let k = 0; k < 12; k++) await call(ann, R, "setText", [n, "k" + k, "v".repeat(500)]);
   await call(ben, R, "makeOffer", [n, 100n * U, false, t + DAY, C], 10n * E);
-  const a = await call(ann, R, "acceptOffer", [0n]); console.log("gas takeover with 10 subnames and 12 texts", a.gas);
-  ok((await shows("shop")) === "0x" && (await shows("s9")) === "0x" && (await pays("s9")) === NATIVE && (await subs()) === "", "another tenant: every subname is empty");
+  const a = await call(ann, R, "acceptOffer", [0n]); console.log("gas takeover with 6 subnames and 12 texts", a.gas);
+  ok((await shows("shop")) === "0x" && (await shows("s5")) === "0x" && (await pays("s5")) === NATIVE && (await subs()) === "", "another tenant: every subname is empty");
   await no("NotTenant", ann, L, "setSub", [n, "winkel", "shop", HASH], "the old tenant sets a subname");
   await call(ben, L, "setSub", [n, "winkel", "shop", HASH2]); ok((await pays("shop")) === ben, "the new tenant starts afresh");
   await call(admin, R, "setBlocked", [n, true]); ok((await shows("shop")) === "0x", "blocked: the subnames are off too");
