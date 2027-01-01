@@ -1,0 +1,140 @@
+PASS NameRent placed (block 5193542), deposit {"type":"Charge","value":"5370910000"} 
+PASS NameLink placed (block 5193543), deposit {"type":"Charge","value":"8433590000"} 
+PASS NameWeb placed (block 5193544), deposit {"type":"Charge","value":"9787120000"} 
+PASS setup proposeLink 
+PASS setup proposeWeb 
+PASS setup setAccounts 
+PASS setup setManager 
+NameRent 0x59e55b9becc8b41751a4ec5bc7808af32c6f5689 NameLink 0x0273bb4f69f2dab140b2f937bfaafa63c5e5cbc9 NameWeb 0x97c63bf8289d05cf0a02655fb9c37d12cf6caf77
+PASS Alice gives Bob 80 test PAS
+PASS Bob: approve (block 5193550, weight 0.001s / 14 KB) 
+PASS Bob: approve (block 5193551, weight 0.001s / 14 KB) 
+PASS Alice: approve (block 5193552, weight 0.001s / 14 KB) 
+PASS Alice: approve (block 5193553, weight 0.001s / 14 KB) 
+PASS Bob: commit (block 5193554, weight 0.002s / 136 KB) 
+PASS Bob: commit (block 5193555, weight 0.002s / 136 KB) 
+PASS Bob: commit (block 5193556, weight 0.002s / 136 KB) 
+PASS someone copies the pending registration: refused (Step 1 expired or was not found. Start again. (CommitmentNotFound(0xcd63b25e6908)
+PASS a rent above what was agreed: refused (The rent changed after you checked it. Nothing was paid. Refresh to see the new )
+PASS Bob: rentNew (block 5193569, weight 0.050s / 2337 KB) 
+PASS Bob: rentNew (block 5193570, weight 0.043s / 2098 KB) 
+PASS Bob: rentNew (block 5193571, weight 0.043s / 2098 KB) 
+PASS three first months went to the income account
+PASS our contract owns the name
+PASS payments to the name go to Bob
+PASS Bob: setText (block 5193572, weight 0.007s / 443 KB) 
+PASS an order without the storage fee: refused (0xab8333a5)
+PASS an order by somebody else: refused (Only the tenant of this name can do this. (NotTenant))
+PASS Bob: start (block 5193573, weight 0.005s / 245 KB) 
+PASS the first payment waits in the contract
+PASS the tenant cancels at once: refused (TooEarly)
+PASS the tenant publishes: refused (0x6cc8883a)
+PASS Charlie: publish (block 5193574, weight 0.012s / 659 KB) 
+PASS online: the payment is income
+PASS online: the storage fee is paid to the server
+PASS Bob: setPage (block 5193575, weight 0.002s / 123 KB) 
+PASS somebody else changes the website: refused (Only the tenant of this name can do this. (NotTenant))
+PASS Bob: start (block 5193576, weight 0.005s / 245 KB) 
+PASS Charlie: cancel (block 5193577, weight 0.003s / 208 KB) 
+PASS refused: payment and storage fee wait for Bob
+PASS Bob: withdraw (block 5193578, weight 0.002s / 53 KB) 
+PASS Bob: withdraw (block 5193579, weight 0.001s / 53 KB) 
+PASS Bob: start (block 5193580, weight 0.005s / 245 KB) 
+PASS Charlie: publish (block 5193581, weight 0.012s / 659 KB) 
+PASS a tenant changes the storage part: refused (Only the owner account can change this. (NotOwner))
+PASS Alice: proposeStorageRates (block 5193582, weight 0.002s / 123 KB) 
+PASS the server put the page on the name
+PASS an own link next to our page: refused (Our website is on for this name. Stop it first. (WebOn))
+PASS the tenant writes to dotNS directly: refused (Only the owner of this name can do this. (NotAuthorised(0x5815d75eb6fd5be23ddd01)
+PASS Alice: makeOffer (block 5193583, weight 0.006s / 383 KB) 
+PASS the bidder accepts the offer: refused (Only the tenant of this name can do this. (NotTenant))
+PASS Bob: setPlan (block 5193584, weight 0.001s / 52 KB) 
+PASS Bob: acceptOffer (block 5193585, weight 0.033s / 1482 KB) 
+PASS Bob gets the full offer of 2 USDC
+PASS the entry amount of 10 PAS is paid again
+PASS Alice is the tenant
+PASS payments to the name go to Alice
+PASS the website of Bob ended with his lease
+PASS page and text of Bob are gone
+PASS Bob changes the name afterwards: refused (Only the tenant of this name can do this. (NotTenant))
+PASS Charlie: collect (block 5193702, weight 0.014s / 776 KB) 
+PASS Bob had stopped: CameFree
+PASS payments to the name go nowhere now
+PASS renting in quarantine: refused (This name is in quarantine: only bids are possible now. (OnlyBids))
+PASS a bid below 24 USDC: refused (This bid is too low by now. Refresh to see the lowest bid. (BidTooLow(24000000)))
+PASS Alice: setPrice (block 5193703, weight 0.001s / 89 KB) 
+PASS a bid below the own price: refused (This bid is too low by now. Refresh to see the lowest bid. (BidTooLow(25000000)))
+PASS Alice gets test dotUSD
+PASS Alice: approve (block 5193705, weight 0.001s / 14 KB) 
+PASS Alice: bid (block 5193706, weight 0.007s / 348 KB) 
+PASS ending the bids early: refused (The bidding on this name is still open. (BiddingOpen))
+PASS Charlie: collect (block 5193713, weight 0.004s / 232 KB) 
+PASS the second period costs the fixed part and the new storage part
+PASS Alice: stopAndRefund (block 5193714, weight 0.013s / 774 KB) 
+PASS the owner stops the website and pays the rest back: 135000
+PASS the page is off
+PASS Bob: approve (block 5193715, weight 0.001s / 14 KB) 
+Bob takes back his permission; he still has 16.375 USDC
+PASS Charlie: collect (block 5193716, weight 0.003s / 101 KB) 
+PASS no permission: only a notice: Missed
+PASS Charlie: collect (block 5193762, weight 0.016s / 825 KB) 
+PASS the time to top up is over: CameFree
+PASS the name is still ours
+PASS Bob: settle (block 5194007, weight 0.014s / 657 KB) 
+PASS bid and first month are income, settled by a stranger
+PASS the bidder is the tenant at the own rent
+PASS Alice: rentAgain (block 5194008, weight 0.016s / 771 KB) 
+PASS no bids: rented again at the normal rent
+PASS no dotUSD stays behind in the contract
+PASS withdrawing when nothing waits: refused (Nothing)
+PASS no USDC stays behind in the contracts
+PASS Bob: approve (block 5194009, weight 0.001s / 14 KB) 
+PASS Bob: approve (block 5194010, weight 0.001s / 14 KB) 
+PASS Bob: commit (block 5194011, weight 0.002s / 136 KB) 
+PASS Bob: commit (block 5194012, weight 0.002s / 136 KB) 
+PASS paying with some other coin: refused (BadCoin)
+PASS Bob: rentNew (block 5194019, weight 0.043s / 2098 KB) 
+PASS the first year in dotUSD, USDC untouched
+PASS Bob: start (block 5194020, weight 0.005s / 245 KB) 
+PASS Charlie: publish (block 5194021, weight 0.012s / 659 KB) 
+PASS Charlie: publishSub (block 5194022, weight 0.026s / 1393 KB) 
+a new subname costs the server 0.302032128 PAS, deposit included
+PASS Charlie: publishSub (block 5194023, weight 0.008s / 584 KB) 
+the same again 0.0070543343 PAS
+PASS Bob: setSub (block 5194024, weight 0.024s / 1241 KB) 
+PASS two subnames: one of the website, one of the tenant
+PASS payments to a subname go to the tenant
+PASS somebody else sets a subname: refused (Only the tenant of this name can do this. (NotTenant))
+PASS the tenant writes to the subname in dotNS directly: refused (Only the owner of this name can do this. (NotAuthorised(0x8a54e24a3871faf15e371d)
+PASS Bob: setSub (block 5194025, weight 0.024s / 1253 KB) 
+PASS Bob: setSub (block 5194026, weight 0.025s / 1265 KB) 
+PASS Bob: setSub (block 5194027, weight 0.025s / 1277 KB) 
+PASS Bob: setSub (block 5194028, weight 0.025s / 1289 KB) 
+PASS a 7th subname: refused (0xc0d7e5df)
+PASS Bob: setText (block 5194029, weight 0.010s / 607 KB) 
+PASS Bob: setText (block 5194030, weight 0.010s / 607 KB) 
+PASS Bob: setText (block 5194031, weight 0.010s / 607 KB) 
+PASS Bob: setText (block 5194032, weight 0.010s / 607 KB) 
+PASS Bob: setText (block 5194033, weight 0.010s / 607 KB) 
+PASS Bob: setText (block 5194034, weight 0.010s / 607 KB) 
+PASS Bob: setText (block 5194035, weight 0.010s / 607 KB) 
+PASS Bob: setText (block 5194036, weight 0.010s / 607 KB) 
+PASS Bob: setText (block 5194037, weight 0.010s / 607 KB) 
+PASS Bob: setText (block 5194038, weight 0.010s / 607 KB) 
+PASS Bob: setText (block 5194039, weight 0.010s / 607 KB) 
+PASS Bob: setText (block 5194040, weight 0.010s / 607 KB) 
+PASS Bob: register (block 5194041, weight 0.027s / 1416 KB) 
+PASS bringing in a name we do not hold: refused (The status of this name just changed. Refresh the page. (NotFree))
+PASS Bob: transferFrom (block 5194042, weight 0.012s / 657 KB) 
+PASS a stranger brings in a name: refused (This account is not on the list of accounts that can change this. (NotManager))
+PASS Alice: adopt (block 5194043, weight 0.016s / 847 KB) 
+PASS a bid below its own price: refused (This bid is too low by now. Refresh to see the lowest bid. (BidTooLow(30000000)))
+PASS the name Bob sent is up for bids from 30
+PASS Charlie: collect (block 5194270, weight 0.003s / 101 KB) 
+PASS the second year in dotUSD
+PASS Alice: makeOffer (block 5194271, weight 0.006s / 383 KB) 
+PASS Bob: acceptOffer (block 5194272, weight 0.161s / 7158 KB) 
+PASS another tenant: every subname is empty
+{"R":"0x59e55b9becc8b41751a4ec5bc7808af32c6f5689","L":"0x0273bb4f69f2dab140b2f937bfaafa63c5e5cbc9","N":"0x97c63bf8289d05cf0a02655fb9c37d12cf6caf77","labels":["huurarmoedettpbln","huurquarantainettpbln","huurwebsitettpbln"]}
+
+133 passed, 0 failed

@@ -234,6 +234,38 @@ Points for the auditor on `NameWeb`:
 - `page` holds a fingerprint of a design, or nothing. What the server makes of it is off chain.
 - The publisher key can put another page on a name with a running website. It cannot do that on other names.
 
+## Rental service, second version (1 Jan 2027)
+
+Same three contracts, placed again. Not audited. The version above is replaced; its tenants on Paseo were test accounts.
+
+Test site on Paseo, owner DD-Admin, a month is a week: `NameRent` `0xd8f2a19f8f71a68ff0ab72a2b21e6bf805d70fed`,
+`NameLink` `0x32c8987e85750169b5d5930d7d826ba93f8a01af`, `NameWeb` `0x29e3fa84803b7249ee40436ae6fcab7675404450`.
+
+What changed:
+
+- **Two coins.** USDC and dotUSD, fixed in the constructor, one for one, both with 6 decimals. Every lease, bid, offer and
+  website remembers its own coin; `setPlan` changes it from the next period on. What is owed is kept per coin.
+- **Subnames.** `NameLink.setSub` for the tenant, `NameWeb.publishSub` for pages of the website. NameLink stays owner of each
+  subname. Payments to a subname go to the tenant. When the website ends its subnames go; when the lease ends all go.
+- **At most 6 subnames.** Taking a name back empties everything in one transaction. Measured on Paseo: 4.8 MB of proof for 12
+  texts of 512 bytes and about 0.27 MB per subname, while one transaction may use 8,388,608 bytes. With 10 subnames the
+  margin was gone and a name could have become impossible to take back.
+- **Names that are brought in.** `adopt`, for managers and the owner, takes in a name that NameLink already holds: granted by
+  dotNS, or sent by its owner. It starts like a name that came back, with bids first. This is the route for short names.
+
+Points for the auditor:
+
+- `adopt` trusts that the sender emptied the name. NameLink does not know which texts and subnames it carried.
+- On dotNS 1.1.0 (Polkadot) the registry has no `clear`. Can a previous owner keep control over a subname made before the
+  name came to NameLink, or before it was registered again?
+- One for one is a choice of the project. If one coin loses its value, tenants can pay with it until the contract is replaced.
+- `wipe` at its heaviest: 6 subnames, 12 texts of 512 bytes, a website and a refund in the same call. Is the margin enough on
+  Polkadot, with other weights?
+- `clearWebSubs` and `wipe` loop over storage that a tenant filled. Both are bounded by `MAX_SUBS` and `MAX_KEYS`.
+
+Tests: 227 local checks (`test/vrci/rent/results-local.txt`) and the signed trials on Paseo (`results-paseo-2027-01-01.txt`,
+where the last step stopped on 10 subnames, and `results-paseo-2027-01-01-b.txt`, the whole trial again with 6: 133 passed, 0 failed).
+
 ## Test results
 
 v4: `test/vrci/vrci4-results.txt` (62 contract tests: 24 settings, 17 on the real dotNS incl. `maxFee` and the
