@@ -236,6 +236,8 @@ Points for the auditor on `NameWeb`:
 
 ## Rental service, second version (1 Jan 2027)
 
+Replaced on the same day by the third version below.
+
 Same three contracts, placed again. Not audited. The version above is replaced; its tenants on Paseo were test accounts.
 
 Test site on Paseo, owner DD-Admin, a month is a week: `NameRent` `0xd8f2a19f8f71a68ff0ab72a2b21e6bf805d70fed`,
@@ -265,6 +267,68 @@ Points for the auditor:
 
 Tests: 227 local checks (`test/vrci/rent/results-local.txt`) and the signed trials on Paseo (`results-paseo-2027-01-01.txt`,
 where the last step stopped on 10 subnames, and `results-paseo-2027-01-01-b.txt`, the whole trial again with 6: 133 passed, 0 failed).
+
+## Rental service, third version (1 Jan 2027, after the fourth audit round)
+
+Same three contracts and one library, placed again; the version above is replaced. Not audited in this form. The findings and
+the numbers C1 to C8 are those of the comparison of the six audit reports.
+
+- **C1, an older website service stops.** `NameWeb.active()` asks `NameRent` which service counts. An older one takes no
+  orders and no money anymore. Ending, cancelling and paying back (`cancel`, `collect`, `close`, `tidy`, `withdraw`) go on.
+  `NameRent` remembers per name which service put a page there (`pageBy`), and only that one can take it off.
+- **C2, a refusal by dotNS holds up nothing.** Emptying a name is an attempt per part. What dotNS refuses stays on a list
+  (`clean`, `wipeAgain`), and the name is not handed to a next tenant before the list is empty (`NotClean`). A bidder can
+  always take everything back `REVIEW` after the end of the bidding (`withdrawBid`). A name that NameLink no longer holds
+  costs no rent (`NotHeld`).
+- **C3, an income account that cannot be paid costs nobody a name.** Money comes into the contract first and is passed on in
+  the same call. What cannot be delivered waits under person 0 and goes to the income account of that day (`payOut`).
+- **C4, moving names.** After a new NameLink, the owner can move any name, a tenant only the own one. A blocked name gets no
+  payment address back.
+- **C5, a server that stood still.** The time to top up starts at the first payment that failed on chain (`missedAt`). One
+  call never charges for more than `GRACE` that passed.
+- **C6, subnames.** Each has an owner: the tenant or the website service. Neither can change one of the other. `takeName`
+  empties them before the name is handed over.
+- **C7, storage part.** `NameWeb` keeps every part with its start date. A period costs the part of the day it starts, not of
+  the day somebody collects it.
+- **C8, limits.** `makeOffer` takes a highest fee, a highest rent and the least time that must be left. A stranger who sends
+  step 2 of a tenant to dotNS first only pays the deposit: `NameLink.claim` recognises the commitment, and the tenant gets
+  the entry amount back. The constructors check their input.
+- **Blocked name** (decision of the owner of the project): the website ends and costs nothing more, the lease goes on.
+- **A little of each coin from the start.** An account without a coin cannot receive less than the least the coin allows
+  (USDC: 0.07 on Paseo, 0.01 on Polkadot). Since C3 the money passes through the contract, so a service fee of 0.05 USDC
+  looked like a payment that failed (`NotPaid`); the trial on Paseo found this. After placing, `NameRent` and `NameWeb` each
+  get 0.10 of both coins, for good (`scripts/paseo/rent-lib.mts` in the app). The launch check and the alarm watch it.
+- **No maximum for the storage part**: decided again on 1 Jan 2027, with the risk of two stolen team keys known.
+- **`RentFees`**: a library with the scale of the service fee. It only keeps `NameRent` within 24,576 bytes (now 23,899).
+  Its address is part of the code of `NameRent` and cannot change.
+
+Test site on Paseo since 1 Jan 2027, owner DD-Admin, a month is a week: `NameRent` `0x134c4b0b4b69dd505a700cb7588ed6b64badaf94`,
+`NameLink` `0x6a3e8472db71d24214e978bf36db3e69ae0aad86`, `NameWeb` `0x162855e5d566615c16bd20a3b919ff6311deed5e`, `RentFees` `0x7b38f764c53c5acd6a448d67f32c320ed0f1a408`.
+
+Points for the auditor:
+
+- `_endWeb` and every call to dotNS while emptying swallow a fault. Can somebody use that, with little gas for example, to
+  end a lease and keep a page, a payment address or money where it should not be?
+- `claim` trusts a commitment that went through `NameLink.commit`. Is there a way to hold a name there without the right
+  deposit, or for another tenant?
+- Person 0 in `owed` is the service. Can a payment to a person ever end up there, or the other way round?
+- `withdrawBid` after `REVIEW`: can a bidder take the money back and get the name as well?
+- `wipe` at its heaviest stays within one transaction; see the measurements below.
+
+Tests: 318 local checks (`results-local.txt`), the signed trial on Paseo in three parts
+(`results-paseo-2027-01-01-c.txt`, 174 passed, 0 failed; the first run of part 2 stopped on the finding above) and the same contracts on a local copy of Polkadot with dotNS 1.1.0 and the
+periods meant for Polkadot (`results-polkadot-copy-2027-01-01.txt`, 69 passed, 0 failed).
+
+Measured proof size of the heaviest name (6 subnames, 12 texts of 512 bytes), while one transaction may use 8,192 KB:
+| | Paseo (limit that was signed, with 20% margin) | Copy of Polkadot |
+|---|---|---|
+| `acceptOffer`, which empties the name | 7,824 KB | 3,637 KB |
+| `collect` with the end of the lease | 876 KB (a light name) | 3,476 KB |
+| `rentNew` | 2,886 KB | 1,188 KB |
+| `takeName` | not measured | 832 KB |
+
+On Paseo `acceptOffer` therefore comes within 5% of the limit with the margin, and needs about 6,520 KB without it. That is
+why `MAX_SUBS` is 6. Storage deposits on the copy of Polkadot: 0.75, 1.06, 0.89 and 0.94 DOT, together 3.64 DOT.
 
 ## Test results
 

@@ -1,0 +1,89 @@
+The third version on a local copy of Polkadot (Chopsticks, dotNS 1.1.0), 1 January 2027, with test accounts and the periods
+meant for Polkadot. Nothing was sent to the real network.
+
+one transaction on Polkadot may use 1.60s and 8192 KB
+
+== 1. place the contracts on the copy
+  45s PASS RentFees placed, deposit 0.75 DOT 
+  62s PASS NameRent placed, deposit 1.06 DOT 
+  80s PASS NameLink placed, deposit 0.89 DOT 
+  97s PASS NameWeb placed, deposit 0.94 DOT 
+ 106s PASS a little USDC in both contracts 
+ 106s PASS Alice: proposeLink can run (0.000s / 69 KB) 
+ 115s PASS Alice: proposeWeb can run (0.000s / 72 KB) 
+ 124s PASS Alice: setManager can run (0.000s / 48 KB) 
+ 133s PASS Alice: approve can run (0.000s / 12 KB) 
+ 141s PASS Alice: approve can run (0.000s / 12 KB) 
+ 150s PASS Bob: approve can run (0.000s / 12 KB) 
+ 158s PASS Bob: approve can run (0.000s / 12 KB) 
+
+== 2. rent a name, also when a stranger sends step 2 to dotNS first
+ 173s PASS Bob: commit can run (0.001s / 158 KB) 
+ 183s PASS Bob: commit can run (0.001s / 158 KB) 
+ 202s PASS somebody else uses the reservation: refused (0x836588c97ff165c976042e1ce4f8cb2ba686f0e5797f52f5c5056cfbacefdc66cb6782f7)
+ 215s PASS Bob: rentNew can run (0.018s / 1188 KB) 
+ 225s PASS Alice: register can run (0.009s / 747 KB) 
+ 236s PASS Bob: rentNew after a stranger can run (0.009s / 643 KB) 
+ 246s PASS the deposit comes back, because the stranger paid it
+ 247s PASS our contract owns the name
+ 247s PASS payments to the name go to the tenant
+
+== 3. the heaviest name: a website, 6 subnames and 12 long texts
+ 249s PASS Bob: start can run (0.003s / 232 KB) 
+ 258s PASS Charlie: publish can run (0.005s / 458 KB) 
+ 268s PASS Charlie: publishSub can run (0.008s / 690 KB) 
+ 277s PASS Charlie: publishSub can run (0.008s / 701 KB) 
+ 287s PASS Charlie: publishSub can run (0.008s / 711 KB) 
+ 297s PASS Bob: setSub can run (0.007s / 644 KB) 
+ 309s PASS Bob: setSub can run (0.007s / 654 KB) 
+ 319s PASS Bob: setSub can run (0.007s / 664 KB) 
+ 327s PASS a 7th subname: refused (TooManySubs)
+ 364s PASS Bob: 12 texts of 512 bytes (each 518 KB) 
+ 365s PASS a 13th text: refused (TooManyKeys)
+ 365s PASS the tenant writes to dotNS directly: refused (0x14c417b5f46eaaff25021b77c602eb1ec342c9fb3155eb322aadac9bcdff30b1723f4065)
+ 366s PASS the tenant writes to a subname in dotNS directly: refused (0x14c417b5fc7ca1fd245dd361478e3b57c9f6777aadd84413ded5def706b02780837d4e51)
+
+== 4. another tenant: everything is empty
+ 367s PASS Alice: makeOffer can run (0.003s / 353 KB) 
+ 377s PASS Bob: acceptOffer of the heaviest name can run (0.048s / 3637 KB) 
+ 393s PASS page, 12 texts and the pages of 6 subnames are gone
+ 395s PASS payments to the old subnames go nowhere
+ 396s PASS the bidder is the tenant
+
+== 5. a blocked name, a missed payment, the quarantine and a bid
+ 397s PASS Bob: start can run (0.002s / 232 KB) 
+ 406s PASS Charlie: publish can run (0.005s / 458 KB) 
+ 415s PASS Alice: setBlocked can run (0.005s / 521 KB) 
+ 424s PASS blocked: the website is off
+ 425s PASS Alice: setBlocked can run (0.003s / 312 KB) 
+ 435s PASS Bob: setSub can run (0.007s / 614 KB) 
+ 445s PASS Bob: setSub can run (0.007s / 624 KB) 
+ 455s PASS Bob: setSub can run (0.007s / 634 KB) 
+ 471s PASS Bob: setSub can run (0.007s / 644 KB) 
+ 482s PASS Bob: setSub can run (0.007s / 654 KB) 
+ 494s PASS Bob: setSub can run (0.007s / 664 KB) 
+ 541s PASS Bob: 12 texts of 512 bytes (each 518 KB) 
+ 542s PASS Bob: approve can run (0.000s / 12 KB) 
+ 558s PASS the clock of the copy stands at 2027-01-31T22:21:13.000Z
+ 559s PASS Charlie: collect: the first failed payment can run (0.002s / 157 KB) 
+ 576s PASS the clock of the copy stands at 2027-03-02T22:22:02.000Z
+ 577s PASS Charlie: collect: the end of the heaviest name can run (0.045s / 3476 KB) 
+ 591s PASS the name is empty
+ 592s PASS Bob is no longer the tenant
+ 592s PASS Bob changes the name afterwards: refused (NotTenant)
+ 592s PASS renting in quarantine: refused (OnlyBids)
+ 593s PASS Alice: bid can run (0.003s / 313 KB) 
+ 612s PASS the clock of the copy stands at 2027-04-01T22:22:51.000Z
+ 612s PASS Charlie: settle can run (0.005s / 449 KB) 
+ 620s PASS bid and first month are income
+
+== 6. the service closes: the tenant takes the name along
+ 620s PASS Alice: close can run (0.000s / 48 KB) 
+ 629s PASS the last period still runs
+ 632s PASS Alice: takeName can run (0.009s / 832 KB) 
+ 641s PASS the tenant owns the name in dotNS
+ 642s PASS nothing stays behind in the contracts but the little of the start
+
+KB per action: {"proposeLink":69,"proposeWeb":72,"setManager":48,"approve":12,"commit":158,"rentNew":1188,"register":747,"rentNew after a stranger":643,"start":232,"publish":458,"publishSub":711,"setSub":664,"makeOffer":353,"acceptOffer of the heaviest name":3637,"setBlocked":521,"collect: the first failed payment":157,"collect: the end of the heaviest name":3476,"bid":313,"settle":449,"close":48,"takeName":832}
+
+69 passed, 0 failed

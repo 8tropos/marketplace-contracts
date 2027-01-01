@@ -3,7 +3,7 @@
 PASS someone copies a pending registration: refused (Error(no commitment))
 PASS too little deposit: refused (WrongEntry(10000000000000000000))
 PASS rent above what the tenant agreed: refused (PriceChanged(3000000))
-gas rentNew 298559n
+gas rentNew 373043n
 PASS Ann rents for a month
 PASS 3 USDC to our income account
 PASS our contract owns the name
@@ -36,8 +36,9 @@ PASS a higher price does not touch a running lease
 PASS no money: only a notice
 PASS the website stays on in the time to top up
 PASS topped up after 20 days: the month counts from the old end date
+PASS the time to top up starts at the first payment that fails
 PASS one second before the 30 days are over: still the tenant
-gas lapse with 12 texts 738673n
+gas lapse with 12 texts 755104n
 PASS after 30 days the lease ends and the quarantine of 30 days starts
 PASS website and texts are gone, also without `clear`
 PASS payments to the name go nowhere now
@@ -72,7 +73,7 @@ PASS the loser has everything back
 PASS nothing stays behind in the contract
 
 == stop, and rent after the quarantine
-PASS stopped: the lease ends at the paid date, `clear` is used where it exists
+PASS stopped: the lease ends at the paid date, `clear` is used where it exists (at the start and at the end)
 PASS renting one second too early: refused (OnlyBids)
 PASS bidding after the quarantine: refused (BiddingOver)
 PASS the entry amount follows the deposit of today: refused (WrongEntry(15000000000000000000))
@@ -119,7 +120,7 @@ PASS the server goes round the website contract: refused (NotWeb)
 PASS the tenant cancels at once: refused (TooEarly)
 PASS someone else cancels: refused (NotTenant)
 PASS an own link next to our page: refused (WebOn)
-gas first publish 112300n
+gas first publish 133509n
 PASS online: the month starts now, not at the order
 PASS 7 USDC is income, 75 DOT goes to the server that paid the network
 PASS publishing again costs and changes nothing
@@ -163,7 +164,8 @@ PASS the server publishes on a name that stopped: refused (SiteOff)
 PASS name sold before the page was online: Ann gets the website money back, not Ben
 PASS Ben orders his own
 PASS someone else ends a website: refused (NotCore)
-PASS a page on a blocked name: refused (IsBlocked)
+PASS blocked before the page was online: the order is over, everything goes back
+PASS a page on a blocked name: refused (SiteOff)
 PASS ordering on a blocked name: refused (IsBlocked)
 PASS ordering while paused: refused (Paused)
 PASS a website contract that listens to someone else: refused (BadValue)
@@ -185,6 +187,7 @@ PASS a rent of zero: refused (BadValue)
 PASS a link that listens to someone else: refused (BadValue)
 PASS a stranger proposes a link: refused (NotOwner)
 PASS a new link before the 7 days are over: refused (TooEarly)
+PASS a stranger moves a name: refused (NotTenant)
 PASS moving names before that: refused (BadValue)
 PASS the names moved, also with a transfer fee of dotNS
 PASS and payments still go to the tenant
@@ -223,7 +226,7 @@ PASS the winner paid in dotUSD and rents in dotUSD
 PASS nothing stays behind in either coin
 
 == subnames
-gas new subname 201211n
+gas new subname 205308n
 PASS the tenant makes shop.winkel; it belongs to our contract
 PASS payments to the subname go to the tenant, not to our contract
 PASS someone else changes a subname: refused (NotTenant)
@@ -232,14 +235,13 @@ PASS a wrong name above it: refused (Error(wrong parent))
 PASS removing one that is not there: refused (NoSuchSub)
 PASS another wallet for payments counts for the subnames too
 PASS the tenant publishes as the server: refused (NotPublisher)
-PASS someone else clears the subnames of the website: refused (NotCore)
-PASS the website has two subnames of its own
+PASS the website has two subnames of its own, and nobody else can clear them
 PASS one page less: that subname is empty
 PASS the website ends: its subnames go, the one of the tenant stays
 PASS the server publishes a subname without a website: refused (SiteOff)
 PASS a 7th subname: refused (TooManySubs)
 PASS a subname with a link that is too long: refused (TooLong)
-gas takeover with 6 subnames and 12 texts 933881n
+gas takeover with 6 subnames and 12 texts 958334n
 PASS another tenant: every subname is empty
 PASS the old tenant sets a subname: refused (NotTenant)
 PASS the new tenant starts afresh
@@ -261,4 +263,115 @@ PASS a name somebody sent to us: emptied, and up for bids
 PASS no bids: for rent at the normal price
 PASS taken out and brought in again: still once in the list
 
-227 passed, 0 failed
+== audit 4: a stranger sends step 2 to dotNS first
+PASS the stranger rents it with that: refused (Error(no commitment))
+PASS Ann still gets her name, and the deposit that the stranger paid comes back to her
+PASS step 1 that somebody already sent to dotNS does not hold up the tenant
+PASS step 1 straight at dotNS still works
+PASS renting a name we hold, past the bidding: refused (Error(taken))
+
+== audit 4: dotNS refuses
+PASS a lease ends, also when dotNS refuses everything
+PASS and we know that something is still on the name
+PASS handing over a name with the things of Ann on it: refused (NotClean)
+PASS the winner steps back at once: refused (TooEarly)
+PASS someone else takes the bid back: refused (NoBid)
+PASS not handed over 7 days after the end: the winner takes everything back
+PASS renting it while dotNS refuses: refused (NotClean)
+PASS dotNS works again: anybody can empty the name
+PASS emptying an empty name: refused (InUse)
+PASS a stranger empties a rented name: refused (InUse)
+PASS only texts refused: the rest is gone, the text stays on the list
+PASS the next tenant gets it empty, without an extra step
+PASS a takeover that leaves something on the name: refused (NotClean)
+PASS and later it goes through
+
+== audit 4: dotNS takes something away
+PASS one lost subname does not hold up the rest
+PASS nor a takeover
+PASS rent for a name we no longer hold: refused (NotHeld)
+PASS the lease ends without rent and without bidding on a name that is not there
+PASS free at dotNS again: it can be rented like a new name
+PASS a lost name can be forgotten; a fee sent along comes back
+
+== audit 4: the income account cannot be paid
+PASS frozen income account: the tenant pays and keeps the name
+PASS a website goes online; the income waits
+PASS renting and taking over go on
+PASS afterwards anybody can send it on, all of it
+PASS a second time changes nothing
+PASS an income account that refuses coins does not stop a tenant either
+PASS and that is sent on too
+
+== audit 4: the daily job stood still
+PASS five months still: Ann pays one month of each, no backlog
+PASS more months of the website: refused (NotDue)
+PASS Ben had no money just then: he gets the full time to top up, not an end at once
+PASS topped up in time: that time is over
+
+== audit 4: blocked name
+PASS blocked: the website is over and off the name
+PASS the website costs something more: refused (NotDue)
+PASS the rent of the name goes on
+PASS until the tenant stops
+PASS (dotNS refused to empty it)
+PASS the owner can do it again when dotNS works
+PASS moving a blocked name does not switch it on again
+PASS the service closes: also this tenant takes the name along
+
+== audit 4: an older website service
+PASS cancelling an order at once: refused (TooEarly)
+PASS ordering at the older service: refused (Paused)
+PASS an open order goes back
+PASS the older service puts up a page: refused (NotWeb)
+PASS the paid period is over: no more money, page and subnames off the name
+PASS what the new service put up stays when the older one ends
+PASS a lease that ends also ends a website of the older service
+
+== audit 4: page off the name when dotNS refuses
+PASS the website ends, also when dotNS refuses
+PASS anybody can take the page off afterwards
+PASS what the tenant set since then stays
+PASS a stranger takes a running page off: refused (SiteOn)
+PASS a stranger closes a running website: refused (SiteOn)
+PASS the service takes over a subname of the tenant: refused (NotYours)
+PASS the tenant takes over one of the service: refused (NotYours)
+PASS the page is off, one subname was refused
+PASS that one can go later too
+
+== audit 4: limits of an offer
+PASS a service fee above what the bidder saw: refused (PriceChanged(5000000))
+PASS a rent above what the bidder saw: refused (PriceChanged(3000000))
+PASS accepting when hardly any paid time is left: refused (TimeTooShort)
+PASS with the time the bidder asked for it goes through
+
+== audit 4: a second storage price
+PASS a period that begins at the very second the price starts: the new price
+PASS a period that began one second before the new price: the old one
+PASS a second proposal leaves the price of today as it is
+PASS a job that runs late takes the price of the day the period began, not the new one
+PASS a correction replaces the one that did not start yet
+
+== audit 4: settings
+PASS the same coin twice: refused
+PASS no time to review: refused
+PASS no time before a new link: refused
+PASS no income account: refused
+PASS no publisher: refused
+PASS the publisher is nobody: refused (BadValue)
+PASS no scale: refused (BadValue)
+PASS a first part of nothing: refused (BadValue)
+PASS a scale that goes up: refused (BadValue)
+PASS two parts with the same end: refused (BadValue)
+PASS a scale that ends: refused (BadValue)
+PASS a new scale replaces the old one: 20 + 10 + 1
+PASS a new manager can be seen on the chain
+PASS moving nothing: refused (BadValue)
+PASS an announced link can be seen, with its day
+PASS the same change twice: refused (TooEarly)
+PASS a fee that cannot be shared out: refused (BadValue)
+PASS a tenant moves the name of someone else: refused (NotTenant)
+PASS a tenant moves the own name
+PASS moving it again: refused (BadValue)
+
+318 passed, 0 failed

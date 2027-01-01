@@ -1,5 +1,5 @@
 // Local tests of NameRent + NameLink + NameWeb with jumps in time. No network, no real keys.
-// Usage: node test.mjs <rent-with-mocks.json>
+// Usage: node test.mjs <rent-with-mocks.json> [part of a title, to run only those parts]
 import fs from "node:fs";
 import { createVM } from "@ethereumjs/vm";
 import { createBlock } from "@ethereumjs/block";
@@ -8,7 +8,7 @@ import { createAddressFromString as A, Account, hexToBytes, bytesToHex } from "@
 import * as V from "viem";
 
 const art = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-const abi = [...art.NameRent.abi, ...art.NameLink.abi, ...art.NameWeb.abi, ...art.RentMockUsdc.abi, ...art.RentMockDotns.abi, ...art.RentMockBidder.abi];
+const abi = [...art.NameRent.abi, ...art.RentFees.abi, ...art.NameLink.abi, ...art.NameWeb.abi, ...art.RentMockUsdc.abi, ...art.RentMockDotns.abi, ...art.RentMockBidder.abi];
 const errors = abi.filter((x) => x.type === "error");
 const common = new Common({ chain: Mainnet, hardfork: Hardfork.Paris });
 const DAY = 86400, U = 1_000_000n, E = 10n ** 18n, MAX = V.maxUint256;
@@ -29,7 +29,9 @@ async function raw(from, to, data, value = 0n) {
   }
   return { out: bytesToHex(x.returnValue), gas: x.executionGasUsed, logs: x.logs ?? [], at: r.createdAddress?.toString() };
 }
-const deploy = async (name, args) => (await raw(admin, null, V.encodeDeployData({ abi: art[name].abi, bytecode: art[name].bytecode, args }))).at;
+/** NameRent uses one fixed library (RentFees): its address goes into the code before it is placed. */
+const linked = (code) => code.replace(/__\$[0-9a-f]{34}\$__/g, () => LIB.slice(2).toLowerCase());
+const deploy = async (name, args) => (await raw(admin, null, V.encodeDeployData({ abi: art[name].abi, bytecode: linked(art[name].bytecode), args }))).at;
 const enc = (fn, args = []) => V.encodeFunctionData({ abi, functionName: fn, args });
 async function call(from, to, fn, args = [], value = 0n) {
   const r = await raw(from, to, enc(fn, args), value);
@@ -43,7 +45,7 @@ async function no(why, from, to, fn, args, label, value = 0n) {
 const back = async (who, to) => { for (const c of [C, NATIVE]) await call(who, to, "withdraw", [c]); };
 const coins = async (a) => (await vm.stateManager.getAccount(A(a)))?.balance ?? 0n;
 
-let R, L, W, D, C, C2;
+let R, L, W, D, C, C2, LIB;
 const NATIVE = V.zeroAddress;
 const TLD = V.keccak256(V.concat([ZERO, V.keccak256(V.toHex("dot"))]));
 const node = (l) => V.keccak256(V.concat([TLD, V.keccak256(V.toHex(l))]));
@@ -55,6 +57,8 @@ const hashOf = (l) => get(D, "contenthash", [node(l)]);
 const T = [30, 365, 30, 30, 7, 7, 7].map((d) => d * DAY);
 const times = { month: T[0], year: T[1], grace: T[2], quarantine: T[3], review: T[4], linkDelay: T[6] }, webTimes = { month: T[0], year: T[1], grace: T[5], notice: 30 * DAY };
 const RATE = { month: 3n * U, year: 24n * U }, WEB = { month: 7n * U, year: 60n * U }, SET = 75n * E;
+/** An offer without limits on the service fee, the rent and the time that is left. */
+const ANY = [V.maxUint128, V.maxUint128, 0];
 const TIERS = [{ upTo: 1000n * U, bps: 500 }, { upTo: V.maxUint128, bps: 250 }];
 
 async function setup(clear = false) {
@@ -64,6 +68,7 @@ async function setup(clear = false) {
   C = await deploy("RentMockUsdc", []); C2 = await deploy("RentMockUsdc", []);
   D = await deploy("RentMockDotns", [TLD]);
   if (clear) await call(admin, D, "set", [10n * E, 0n, true]);
+  LIB = await deploy("RentFees", []);
   R = await deploy("NameRent", [admin, fees, [C, C2], times, RATE, TIERS]);
   L = await deploy("NameLink", [R, TLD, [D, D, D, D, D, D]]);
   await call(admin, R, "proposeLink", [L]);
@@ -74,16 +79,18 @@ async function setup(clear = false) {
   for (const a of [ann, ben, cas, dan]) for (const c of [R, W]) await call(a, C2, "approve", [c, MAX]);
   for (const a of [ann, ben, cas, dan]) { await call(ann, C, "mint", [a, 1000n * U]); await call(a, C, "approve", [R, MAX]); await call(a, C, "approve", [W, MAX]); }
 }
-async function commit(who, label, secret = ZERO, link = L) {
+/** Step 1 goes through NameLink, like the app does it. */
+async function commit(who, label, secret = ZERO, link = L, direct = false) {
   const s = await get(R, "secretFor", [who, secret]);
-  await call(who, D, "commit", [V.keccak256(V.encodeAbiParameters(V.parseAbiParameters("string,address,bytes32,bool,uint256,uint256"), [label, link, s, false, 10n * E, 1n]))]);
+  await call(who, direct ? D : link, "commit", [V.keccak256(V.encodeAbiParameters(V.parseAbiParameters("string,address,bytes32,bool,uint256,uint256"), [label, link, s, false, 10n * E, 1n]))]);
 }
 const rentArgs = (label, yearly = false, max = 24n * U, coin = C) => [label, yearly, ZERO, 10n * E, 1n, ZERO, max, coin];
 async function rent(who, label, yearly = false) { await commit(who, label); return call(who, R, "rentNew", rentArgs(label, yearly), 10n * E); }
 /** Rent a name and let it come back: the tenant stops and the month passes. */
 async function freed(label) { await rent(ann, label); await call(ann, R, "setPlan", [node(label), false, true, C]); t += T[0]; return call(any, R, "collect", [node(label)]); }
 
-async function part(name, f) { console.log(`\n== ${name}`); try { await f(); } catch (e) { ok(false, `${name}: stopped: ${e.message}\n${e.stack?.split("\n")[2]}`); } }
+const only = process.argv[3];
+async function part(name, f) { if (only && !name.includes(only)) return; console.log(`\n== ${name}`); try { await f(); } catch (e) { ok(false, `${name}: stopped: ${e.message}\n${e.stack?.split("\n")[2]}`); } }
 
 await part("rent", async () => {
   await setup();
@@ -150,7 +157,9 @@ await part("collect, top up, lapse", async () => {
   t = end + 20 * DAY; await call(ann, C, "mint", [ann, 3n * U]);
   await call(any, R, "collect", [n]);
   ok((await info("koffie")).lease.paidUntil === end + T[0], "topped up after 20 days: the month counts from the old end date");
-  t = end + T[0] + T[2] - 1;
+  t = end + T[0];
+  ok((await call(any, R, "collect", [n])).names.includes("Missed") && (await info("koffie")).lease.missedAt === t, "the time to top up starts at the first payment that fails");
+  t += T[2] - 1;
   await call(any, R, "collect", [n]);
   ok((await info("koffie")).lease.tenant === ann, "one second before the 30 days are over: still the tenant");
   t += 1;
@@ -210,7 +219,7 @@ await part("quarantine and bids", async () => {
 await part("stop, and rent after the quarantine", async () => {
   await setup(true);
   const f = await freed("boek"), n = node("boek");
-  ok(f.names.includes("CameFree") && (await get(D, "clears")) === 1n, "stopped: the lease ends at the paid date, `clear` is used where it exists");
+  ok(f.names.includes("CameFree") && (await get(D, "clears")) === 2n, "stopped: the lease ends at the paid date, `clear` is used where it exists (at the start and at the end)");
   const s = t; t = s + T[3] - 1;
   await no("OnlyBids", ben, R, "rentAgain", [n, false, 99n * U, C], "renting one second too early", 10n * E);
   t += 1;
@@ -238,10 +247,10 @@ await part("offers", async () => {
   await setup();
   await rent(ann, "fiets"); const n = node("fiets");
   await call(ann, R, "setContenthash", [n, HASH]);
-  await no("BadValue", ann, R, "makeOffer", [n, 500n * U, false, t + DAY, C], "an offer to yourself", 10n * E);
-  await no("WrongEntry", ben, R, "makeOffer", [n, 500n * U, false, t + DAY, C], "an offer without the entry amount");
-  await call(ben, R, "makeOffer", [n, 500n * U, true, t + DAY, C], 10n * E);
-  await call(cas, R, "makeOffer", [n, 300n * U, false, t + DAY, C], 10n * E);
+  await no("BadValue", ann, R, "makeOffer", [n, 500n * U, false, t + DAY, C, ...ANY], "an offer to yourself", 10n * E);
+  await no("WrongEntry", ben, R, "makeOffer", [n, 500n * U, false, t + DAY, C, ...ANY], "an offer without the entry amount");
+  await call(ben, R, "makeOffer", [n, 500n * U, true, t + DAY, C, ...ANY], 10n * E);
+  await call(cas, R, "makeOffer", [n, 300n * U, false, t + DAY, C, ...ANY], 10n * E);
   ok((await usd(ben)) === 1000n * U, "the USDC of an offer stays in the wallet");
   await no("NotTenant", cas, R, "acceptOffer", [0n], "someone else accepts");
   await call(admin, R, "setTiers", [[{ upTo: V.maxUint128, bps: 2500 }]]);
@@ -258,9 +267,9 @@ await part("offers", async () => {
   const c0 = await coins(cas); await call(cas, R, "withdrawOffer", [1n]);
   ok((await coins(cas)) - c0 === 10n * E, "Cas has the entry amount back");
   await no("OfferGone", cas, R, "withdrawOffer", [1n], "withdrawing an offer twice");
-  await call(dan, R, "makeOffer", [n, 100n * U, false, t + DAY, C], 10n * E);
+  await call(dan, R, "makeOffer", [n, 100n * U, false, t + DAY, C, ...ANY], 10n * E);
   t += DAY; await no("OfferGone", ben, R, "acceptOffer", [2n], "accepting an offer that ended");
-  await call(dan, R, "makeOffer", [n, 100n * U, false, t + 90 * DAY, C], 10n * E);
+  await call(dan, R, "makeOffer", [n, 100n * U, false, t + 90 * DAY, C, ...ANY], 10n * E);
   await call(dan, C, "burn", [dan]);
   await no("NotPaid", ben, R, "acceptOffer", [3n], "the bidder has no money left");
   ok((await info("fiets")).lease.tenant === ben, "then nothing changes");
@@ -353,8 +362,8 @@ await part("website: storage part", async () => {
   await call(admin, W, "setRates", [{ month: 20n * U, year: 200n * U }]);
   ok((await get(W, "nextPrice", [m])) === 57n * U, "a new fixed part does not touch a running website");
   await call(admin, W, "proposeStorageRates", [{ month: 0n, year: 0n }, "The fee is gone."]);
-  t = t0 + 3 * T[0]; await call(any, W, "collect", [m]); ok((await usd(ann)) === 848n * U, "lower again: also only after the notice");
-  t = t0 + 4 * T[0] + 20 * DAY; await call(any, W, "collect", [m]); ok((await usd(ann)) === 841n * U, "and then it goes down");
+  t = (await site("maand")).paidUntil; await call(any, W, "collect", [m]); ok((await usd(ann)) === 848n * U, "lower again: also only after the notice");
+  t = (await site("maand")).paidUntil; await call(any, W, "collect", [m]); ok((await usd(ann)) === 841n * U, "and then it goes down");
   await no("NotPublisher", ann, W, "setSetupFee", [1n], "a stranger changes the storage fee");
   await call(server, W, "setSetupFee", [80n * E]); await rent(cas, "nieuw", true);
   await no("WrongFee", cas, W, "start", [node("nieuw"), false, "", 20n * U, C], "the old storage fee", SET);
@@ -371,14 +380,15 @@ await part("website: when the name ends", async () => {
   await no("SiteOff", server, W, "publish", [n, HASH], "the server publishes on a name that stopped");
   await rent(ann, "koop"); const k = node("koop");
   await call(ann, W, "start", [k, false, "", 7n * U, C], SET);
-  await call(ben, R, "makeOffer", [k, 100n * U, false, t + DAY, C], 10n * E);
+  await call(ben, R, "makeOffer", [k, 100n * U, false, t + DAY, C, ...ANY], 10n * E);
   await call(ann, R, "acceptOffer", [(await get(R, "offerCount")) - 1n]);
   ok(!(await site("koop")).on && (await get(W, "owed", [NATIVE, ann])) === SET, "name sold before the page was online: Ann gets the website money back, not Ben");
   await call(ben, W, "start", [k, false, "", 7n * U, C], SET); ok((await site("koop")).tenant === ben, "Ben orders his own");
   await no("NotCore", ann, W, "ended", [k], "someone else ends a website");
-  await call(admin, R, "setBlocked", [k, true]);
-  await no("IsBlocked", server, W, "publish", [k, HASH], "a page on a blocked name");
-  await call(server, W, "cancel", [k]); await no("IsBlocked", ben, W, "start", [k, false, "", 7n * U, C], "ordering on a blocked name", SET);
+  const b0 = await get(W, "owed", [C, ben]); await call(admin, R, "setBlocked", [k, true]);
+  ok(!(await site("koop")).on && (await get(W, "owed", [C, ben])) - b0 === 7n * U, "blocked before the page was online: the order is over, everything goes back");
+  await no("SiteOff", server, W, "publish", [k, HASH], "a page on a blocked name");
+  await no("IsBlocked", ben, W, "start", [k, false, "", 7n * U, C], "ordering on a blocked name", SET);
   await call(admin, W, "setPaused", [true]); await rent(cas, "later");
   await no("Paused", cas, W, "start", [node("later"), false, "", 7n * U, C], "ordering while paused", SET);
   await call(admin, W, "setPaused", [false]);
@@ -402,7 +412,7 @@ await part("owner, abuse, new link, closing", async () => {
   await call(admin, R, "setBlocked", [n, true]);
   ok((await hashOf("een")) === "0x" && (await info("een")).lease.tenant === ann, "blocked: website off, lease stays");
   await no("IsBlocked", ann, R, "setContenthash", [n, HASH], "changing a blocked name");
-  await call(ben, R, "makeOffer", [n, 100n * U, false, t + DAY, C], 10n * E);
+  await call(ben, R, "makeOffer", [n, 100n * U, false, t + DAY, C, ...ANY], 10n * E);
   await no("IsBlocked", ann, R, "acceptOffer", [0n], "selling a blocked name");
   await call(admin, R, "setBlocked", [n, false]); ok((await goesTo("een")) === ann, "unblocked: payments go to the tenant again"); await call(ann, R, "setContenthash", [n, HASH]);
   await no("BadValue", admin, R, "setTiers", [[{ upTo: V.maxUint128, bps: 2501 }]], "a service fee above 25%");
@@ -412,7 +422,8 @@ await part("owner, abuse, new link, closing", async () => {
   await no("NotOwner", ann, R, "proposeLink", [L2], "a stranger proposes a link");
   await call(admin, R, "proposeLink", [L2]);
   t += T[6] - 1; await no("TooEarly", admin, R, "applyLink", [], "a new link before the 7 days are over");
-  await no("BadValue", any, R, "moveNames", [[n]], "moving names before that");
+  await no("NotTenant", any, R, "moveNames", [[n]], "a stranger moves a name");
+  await no("BadValue", admin, R, "moveNames", [[n]], "moving names before that");
   t += 1; await call(admin, R, "applyLink"); await call(admin, D, "set", [10n * E, 1n * E, false]);
   await call(admin, R, "moveNames", [[n, node("twee")]], 2n * E);
   ok(V.isAddressEqual(await get(D, "ownerOf", [BigInt(n)]), L2), "the names moved, also with a transfer fee of dotNS");
@@ -460,8 +471,8 @@ await part("dotUSD next to USDC", async () => {
   await call(ann, R, "setPlan", [n, false, false, C2]); await call(ann, C2, "burn", [ann]); t += T[0];
   ok((await call(any, R, "collect", [n])).names.includes("Missed") && u0 - (await usd(ann)) === 3n * U, "no dotUSD: a notice; the USDC of the tenant is never taken instead");
   await mint(ann, 100n); await call(any, R, "collect", [n]);
-  await call(ben, R, "makeOffer", [n, 100n * U, false, t + DAY, C2], 10n * E);
-  await no("BadCoin", ben, R, "makeOffer", [n, 100n * U, false, t + DAY, D], "an offer in some other coin", 10n * E);
+  await call(ben, R, "makeOffer", [n, 100n * U, false, t + DAY, C2, ...ANY], 10n * E);
+  await no("BadCoin", ben, R, "makeOffer", [n, 100n * U, false, t + DAY, D, ...ANY], "an offer in some other coin", 10n * E);
   const a0 = await d(ann); await call(ann, R, "acceptOffer", [0n]);
   ok((await d(ann)) - a0 === 100n * U && (await d(ben)) === 95n * U && (await info("munt")).lease.coin === V.getAddress(C2), "an offer in dotUSD: paid in dotUSD, and the rent goes on in dotUSD");
   await call(ben, W, "start", [n, false, "", 7n * U, C2], SET); ok((await d(W)) === 7n * U && (await usd(W)) === 0n, "a website in dotUSD");
@@ -484,7 +495,7 @@ await part("dotUSD next to USDC", async () => {
 await part("subnames", async () => {
   await setup(true);
   await rent(ann, "winkel", true); const n = node("winkel"), sub = (x) => V.keccak256(V.concat([n, V.keccak256(V.toHex(x))]));
-  const shows = (x) => get(D, "contenthash", [sub(x)]), pays = (x) => get(D, "addressOf", [sub(x)]), subs = async () => (await get(L, "subsOf", [n])).map((x) => x.label + (x.web ? "*" : "")).sort().join();
+  const shows = (x) => get(D, "contenthash", [sub(x)]), pays = (x) => get(D, "addressOf", [sub(x)]), subs = async () => (await get(L, "subsOf", [n])).map((x) => x.label + (BigInt(x.by) ? "*" : "")).sort().join();
   const g = await call(ann, L, "setSub", [n, "winkel", "shop", HASH]); console.log("gas new subname", g.gas);
   ok((await shows("shop")) === HASH && V.isAddressEqual(await get(D, "subOwner", [sub("shop")]), L), "the tenant makes shop.winkel; it belongs to our contract");
   ok((await pays("shop")) === ann, "payments to the subname go to the tenant, not to our contract");
@@ -495,9 +506,9 @@ await part("subnames", async () => {
   await call(ann, R, "setAddress", [n, cas]); ok((await pays("shop")) === cas, "another wallet for payments counts for the subnames too");
   await call(ann, W, "start", [n, false, "", 7n * U, C], SET);
   await no("NotPublisher", ann, W, "publishSub", [n, "winkel", "menu", HASH], "the tenant publishes as the server");
-  await no("NotCore", ann, L, "clearWebSubs", [n], "someone else clears the subnames of the website");
   await call(server, W, "publish", [n, HASH]); for (const x of ["menu", "contact"]) await call(server, W, "publishSub", [n, "winkel", x, HASH2]);
-  ok((await shows("menu")) === HASH2 && (await subs()) === "contact*,menu*,shop", "the website has two subnames of its own");
+  await call(ann, L, "clearWebSubs", [n]);
+  ok((await shows("menu")) === HASH2 && (await subs()) === "contact*,menu*,shop", "the website has two subnames of its own, and nobody else can clear them");
   await call(server, W, "publishSub", [n, "winkel", "contact", "0x"]); ok((await shows("contact")) === "0x" && (await subs()) === "menu*,shop", "one page less: that subname is empty");
   await call(ann, W, "setPlan", [n, false, true, C]); t = (await site("winkel")).paidUntil; await call(any, W, "collect", [n]);
   ok((await shows("menu")) === "0x" && (await shows("shop")) === HASH && (await subs()) === "shop", "the website ends: its subnames go, the one of the tenant stays");
@@ -506,7 +517,7 @@ await part("subnames", async () => {
   await no("TooManySubs", ann, L, "setSub", [n, "winkel", "s6", HASH], "a 7th subname");
   await no("TooLong", ann, L, "setSub", [n, "winkel", "s1", "0x" + "00".repeat(129)], "a subname with a link that is too long");
   for (let k = 0; k < 12; k++) await call(ann, R, "setText", [n, "k" + k, "v".repeat(500)]);
-  await call(ben, R, "makeOffer", [n, 100n * U, false, t + DAY, C], 10n * E);
+  await call(ben, R, "makeOffer", [n, 100n * U, false, t + DAY, C, ...ANY], 10n * E);
   const a = await call(ann, R, "acceptOffer", [0n]); console.log("gas takeover with 6 subnames and 12 texts", a.gas);
   ok((await shows("shop")) === "0x" && (await shows("s5")) === "0x" && (await pays("s5")) === NATIVE && (await subs()) === "", "another tenant: every subname is empty");
   await no("NotTenant", ann, L, "setSub", [n, "winkel", "shop", HASH], "the old tenant sets a subname");
@@ -536,6 +547,182 @@ await part("short names: granted or brought in", async () => {
   await call(admin, D, "grant", ["uit", L]); await call(mgr, R, "adopt", ["uit", 0n, 0n, 0n]); t += T[3]; await call(admin, R, "takeOut", [node("uit"), dan]);
   await call(dan, D, "transferFrom", [dan, L, BigInt(node("uit"))]); await call(mgr, R, "adopt", ["uit", 0n, 0n, 0n]);
   ok((await get(R, "count")) === 3n && (await info("uit")).freed.at === t, "taken out and brought in again: still once in the list");
+});
+
+// ---------- the fourth audit round (1 January 2027): each part shows what went wrong before, and that it no longer does ----------
+const sig = (s) => V.toFunctionSelector(s), refuse = (all, only = "0x00000000", on = false) => call(admin, D, "refuse", [all, only, on]);
+const SETHASH = sig("function setContenthash(bytes32,bytes)"), SETADDR = sig("function setAddress(bytes32,address)"), SETTEXT = sig("function setText(bytes32,string,string)");
+const subnode = (n, x) => V.keccak256(V.concat([n, V.keccak256(V.toHex(x))]));
+
+await part("audit 4: a stranger sends step 2 to dotNS first", async () => {
+  await setup(); const n = node("snel"), s = await get(R, "secretFor", [ann, ZERO]);
+  await commit(ann, "snel");
+  await call(ben, D, "register", [{ label: "snel", owner: L, secret: s, reserved: false, maxPrice: 10n * E, pricingVersion: 1n }], 10n * E);
+  const c0 = await coins(ann); await no("Error(no commitment", ben, R, "rentNew", rentArgs("snel"), "the stranger rents it with that", 10n * E);
+  await call(ann, R, "rentNew", rentArgs("snel"), 10n * E);
+  ok((await info("snel")).lease.tenant === ann && (await coins(ann)) === c0 && (await goesTo("snel")) === ann, "Ann still gets her name, and the deposit that the stranger paid comes back to her");
+  await commit(ann, "voor", ZERO, L, true); await commit(ben, "zelf", ZERO, L, true);
+  const sb = await get(R, "secretFor", [ben, ZERO]), cb = V.keccak256(V.encodeAbiParameters(V.parseAbiParameters("string,address,bytes32,bool,uint256,uint256"), ["zelf", L, sb, false, 10n * E, 1n]));
+  await call(ben, L, "commit", [cb]); await call(ben, R, "rentNew", rentArgs("zelf"), 10n * E);
+  ok((await info("zelf")).lease.tenant === ben, "step 1 that somebody already sent to dotNS does not hold up the tenant");
+  await call(ann, R, "rentNew", rentArgs("voor"), 10n * E); ok((await info("voor")).lease.tenant === ann, "step 1 straight at dotNS still works");
+  await call(admin, D, "grant", ["wacht", L]); await commit(cas, "wacht");
+  await no("Error(taken", cas, R, "rentNew", rentArgs("wacht"), "renting a name we hold, past the bidding", 10n * E);
+});
+
+await part("audit 4: dotNS refuses", async () => {
+  await setup(); await rent(ann, "vast", true); const n = node("vast");
+  await call(ann, R, "setText", [n, "url", "x"]); await call(ann, R, "setContenthash", [n, HASH]); await call(ann, L, "setSub", [n, "vast", "shop", HASH]);
+  await refuse(true); t += T[1]; await call(ann, R, "setPlan", [n, true, true, C]);
+  ok((await call(any, R, "collect", [n])).names.includes("CameFree") && (await info("vast")).freed.at === t, "a lease ends, also when dotNS refuses everything");
+  ok(!(await get(L, "clean", [n])), "and we know that something is still on the name");
+  await call(ben, R, "bid", [n, false, 24n * U, 3n * U, C], 10n * E); const s = t; t += T[3];
+  await no("NotClean", any, R, "settle", [n], "handing over a name with the things of Ann on it");
+  await no("TooEarly", ben, R, "withdrawBid", [n], "the winner steps back at once");
+  await no("NoBid", cas, R, "withdrawBid", [n], "someone else takes the bid back");
+  t += T[4]; const u0 = await usd(ben), c0 = await coins(ben); await call(ben, R, "withdrawBid", [n]); await back(ben, R);
+  ok((await usd(ben)) - u0 === 27n * U && (await coins(ben)) - c0 === 10n * E, "not handed over 7 days after the end: the winner takes everything back");
+  await no("NotClean", cas, R, "rentAgain", [n, false, 9n * U, C], "renting it while dotNS refuses", 10n * E);
+  await refuse(false); await call(any, L, "wipeAgain", [n]);
+  ok((await get(L, "clean", [n])) && (await hashOf("vast")) === "0x" && (await get(D, "text", [n, "url"])) === "" && (await get(D, "contenthash", [subnode(n, "shop")])) === "0x", "dotNS works again: anybody can empty the name");
+  await no("InUse", any, L, "wipeAgain", [n], "emptying an empty name");
+  await call(cas, R, "rentAgain", [n, false, 9n * U, C], 10n * E); await no("InUse", any, L, "wipeAgain", [n], "a stranger empties a rented name");
+  // one function refuses
+  await call(cas, R, "setText", [n, "a", "1"]); await refuse(false, SETTEXT, true); t += T[0]; await call(cas, R, "setPlan", [n, false, true, C]); await call(any, R, "collect", [n]);
+  ok((await get(L, "keysOf", [n])).join() === "a" && (await goesTo("vast")) === NATIVE, "only texts refused: the rest is gone, the text stays on the list");
+  await refuse(false, SETTEXT, false); t += T[3]; await call(dan, R, "rentAgain", [n, false, 9n * U, C], 10n * E);
+  ok((await get(D, "text", [n, "a"])) === "" && (await info("vast")).lease.tenant === dan, "the next tenant gets it empty, without an extra step");
+  await call(ben, R, "makeOffer", [n, 50n * U, false, t + DAY, C, ...ANY], 10n * E); await call(dan, R, "setText", [n, "b", "1"]); await refuse(false, SETTEXT, true);
+  await no("NotClean", dan, R, "acceptOffer", [0n], "a takeover that leaves something on the name"); await refuse(false, SETTEXT, false);
+  await call(dan, R, "acceptOffer", [0n]); ok((await info("vast")).lease.tenant === ben, "and later it goes through");
+});
+
+await part("audit 4: dotNS takes something away", async () => {
+  await setup(); await rent(ann, "kwijt", true); const n = node("kwijt");
+  await call(ann, L, "setSub", [n, "kwijt", "a", HASH]); await call(ann, L, "setSub", [n, "kwijt", "b", HASH]);
+  await call(admin, D, "revoke", [subnode(n, "a")]); await call(ann, R, "setAddress", [n, cas]);
+  ok((await get(D, "addressOf", [subnode(n, "b")])) === cas, "one lost subname does not hold up the rest");
+  await call(ben, R, "makeOffer", [n, 50n * U, true, t + DAY, C, ...ANY], 10n * E); await call(ann, R, "acceptOffer", [0n]);
+  ok((await get(L, "subsOf", [n])).length === 0 && (await info("kwijt")).lease.tenant === ben, "nor a takeover");
+  await call(admin, D, "revoke", [n]); t = (await info("kwijt")).lease.paidUntil; const u0 = await usd(ben);
+  await no("NotHeld", any, R, "collect", [n], "rent for a name we no longer hold"); t += T[2];
+  const r = await call(any, R, "collect", [n]), i = await info("kwijt");
+  ok(r.names.includes("CameFree") && i.lease.tenant === NATIVE && i.freed.at === 0 && (await usd(ben)) === u0, "the lease ends without rent and without bidding on a name that is not there");
+  await rent(cas, "kwijt"); ok((await info("kwijt")).lease.tenant === cas && (await get(R, "count")) === 1n, "free at dotNS again: it can be rented like a new name");
+  await freed("heen"); const h = node("heen"); await call(admin, D, "revoke", [h]); t += T[3]; const c0 = await coins(admin);
+  await call(admin, R, "takeOut", [h, admin], 5n); ok((await info("heen")).freed.at === 0 && (await coins(admin)) === c0, "a lost name can be forgotten; a fee sent along comes back");
+});
+
+await part("audit 4: the income account cannot be paid", async () => {
+  await setup(); await rent(ann, "inning"); const n = node("inning");
+  await call(ann, W, "start", [n, false, "", 7n * U, C], SET); await call(admin, C, "freeze", [fees, true]);
+  t += T[0]; const u0 = await usd(ann);
+  ok((await call(any, R, "collect", [n])).names.includes("Collected") && u0 - (await usd(ann)) === 3n * U, "frozen income account: the tenant pays and keeps the name");
+  await call(ann, W, "cancel", [n]); await call(ann, W, "start", [n, false, "", 7n * U, C], SET); await call(server, W, "publish", [n, HASH]);
+  ok((await site("inning")).live && (await get(R, "owed", [C, NATIVE])) === 3n * U && (await get(W, "owed", [C, NATIVE])) === 7n * U, "a website goes online; the income waits");
+  await rent(ben, "tweede"); await call(ben, R, "makeOffer", [n, 1000n * U - 100n * U, false, t + DAY, C, ...ANY], 10n * E); await call(ann, R, "acceptOffer", [0n]);
+  ok((await info("inning")).lease.tenant === ben, "renting and taking over go on");
+  await call(admin, C, "freeze", [fees, false]); const f0 = await usd(fees); await call(any, R, "payOut", [C]); await call(any, W, "payOut", [C]);
+  ok((await usd(fees)) - f0 === 58n * U && (await usd(R)) === 0n && (await get(R, "owed", [C, NATIVE])) === 0n, "afterwards anybody can send it on, all of it");
+  await call(any, R, "payOut", [C]); ok((await usd(fees)) - f0 === 58n * U, "a second time changes nothing");
+  await call(admin, R, "setAccounts", [D, NATIVE]); await freed("leeg"); t += T[3]; await call(cas, R, "rentAgain", [node("leeg"), false, 3n * U, C], 10n * E);
+  ok((await get(R, "owed", [NATIVE, NATIVE])) === 10n * E, "an income account that refuses coins does not stop a tenant either");
+  await call(admin, R, "setAccounts", [fees, NATIVE]); const g0 = await coins(fees); await call(any, R, "payOut", [NATIVE]); ok((await coins(fees)) - g0 === 10n * E, "and that is sent on too");
+});
+
+await part("audit 4: the daily job stood still", async () => {
+  await setup(); await rent(ann, "stil"); await rent(ben, "arm"); const n = node("stil"), m = node("arm");
+  await call(ann, W, "start", [n, false, "", 7n * U, C], SET); await call(server, W, "publish", [n, HASH]);
+  const u0 = await usd(ann); t += 5 * T[0]; await call(any, R, "collect", [n]); await call(any, W, "collect", [n]);
+  ok(u0 - (await usd(ann)) === 10n * U && (await info("stil")).lease.paidUntil === t - T[2] + T[0], "five months still: Ann pays one month of each, no backlog");
+  await no("NotDue", any, W, "collect", [n], "more months of the website"); 
+  await call(ben, C, "burn", [ben]);
+  ok((await call(any, R, "collect", [m])).names.includes("Missed") && (await info("arm")).lease.tenant === ben, "Ben had no money just then: he gets the full time to top up, not an end at once");
+  t += T[2] - 1; await call(ben, C, "mint", [ben, 3n * U]); await call(any, R, "collect", [m]); ok((await info("arm")).lease.missedAt === 0, "topped up in time: that time is over");
+});
+
+await part("audit 4: blocked name", async () => {
+  await setup(); await rent(ann, "dicht"); const n = node("dicht");
+  await call(ann, W, "start", [n, false, "", 7n * U, C], SET); await call(server, W, "publish", [n, HASH]); await call(server, W, "publishSub", [n, "dicht", "shop", HASH]);
+  await call(admin, R, "setBlocked", [n, true]);
+  ok(!(await site("dicht")).on && (await hashOf("dicht")) === "0x" && (await get(D, "contenthash", [subnode(n, "shop")])) === "0x", "blocked: the website is over and off the name");
+  const u0 = await usd(ann); t += T[0]; await no("NotDue", any, W, "collect", [n], "the website costs something more"); await call(any, R, "collect", [n]);
+  ok(u0 - (await usd(ann)) === 3n * U && (await info("dicht")).lease.tenant === ann, "the rent of the name goes on");
+  await call(ann, R, "setPlan", [n, false, true, C]); t += T[0]; await call(any, R, "collect", [n]); ok((await info("dicht")).lease.tenant === NATIVE && !(await info("dicht")).lease.blocked, "until the tenant stops");
+  await rent(ben, "vies"); const v = node("vies"); await call(ben, R, "setContenthash", [v, HASH]); await refuse(true); await call(admin, R, "setBlocked", [v, true]); await refuse(false);
+  ok((await hashOf("vies")) === HASH, "(dotNS refused to empty it)"); await call(admin, R, "setBlocked", [v, true]); ok((await hashOf("vies")) === "0x", "the owner can do it again when dotNS works");
+  const L2 = await deploy("NameLink", [R, TLD, [D, D, D, D, D, D]]); await call(admin, R, "proposeLink", [L2]); t += T[6]; await call(admin, R, "applyLink"); await call(ben, R, "moveNames", [[v]]);
+  ok((await goesTo("vies")) === NATIVE, "moving a blocked name does not switch it on again");
+  await call(admin, R, "close"); await call(ben, R, "takeName", [v]); ok(!(await info("vies")).lease.blocked && V.isAddressEqual(await get(D, "ownerOf", [BigInt(v)]), ben), "the service closes: also this tenant takes the name along");
+});
+
+await part("audit 4: an older website service", async () => {
+  await setup(); await rent(ann, "oud", true); await rent(ben, "open", true); await rent(cas, "nog", true); const n = node("oud"), o = node("open"), g = node("nog");
+  for (const [w, x] of [[ann, n], [cas, g]]) { await call(w, W, "start", [x, false, "", 7n * U, C], SET); await call(server, W, "publish", [x, HASH]); }
+  await call(server, W, "publishSub", [n, "oud", "shop", HASH]); await call(ben, W, "start", [o, false, "", 7n * U, C], SET);
+  const W2 = await deploy("NameWeb", [R, [C, C2], server, webTimes, WEB, 0n]); await call(admin, R, "proposeWeb", [W2]); t += T[6] - 3600; 
+  await no("TooEarly", ben, W, "cancel", [o], "cancelling an order at once"); t += 3600; await call(admin, R, "applyWeb");
+  await no("Paused", ben, W, "start", [o, false, "", 7n * U, C], "ordering at the older service", SET);
+  await call(server, W, "cancel", [o]); ok((await get(W, "owed", [C, ben])) === 7n * U, "an open order goes back");
+  await no("NotWeb", server, W, "publish", [n, HASH2], "the older service puts up a page");
+  t = (await site("oud")).paidUntil; const u0 = await usd(ann); await call(any, W, "collect", [n]);
+  ok((await usd(ann)) === u0 && (await hashOf("oud")) === "0x" && (await get(D, "contenthash", [subnode(n, "shop")])) === "0x" && !(await site("oud")).on, "the paid period is over: no more money, page and subnames off the name");
+  await call(cas, C, "approve", [W2, MAX]); await call(cas, W2, "start", [g, false, "", 7n * U, C]); await call(server, W2, "publish", [g, HASH2]);
+  await call(any, W, "collect", [g]); ok((await hashOf("nog")) === HASH2 && (await get(R, "pageBy", [g])) === V.getAddress(W2), "what the new service put up stays when the older one ends");
+  await rent(dan, "los"); const l = node("los"); await call(dan, C, "approve", [W2, MAX]); await call(dan, W2, "start", [l, false, "", 7n * U, C]); await call(server, W2, "publish", [l, HASH]);
+  const W3 = await deploy("NameWeb", [R, [C, C2], server, webTimes, WEB, 0n]); await call(admin, R, "proposeWeb", [W3]); t += T[6]; await call(admin, R, "applyWeb");
+  await call(dan, R, "setPlan", [l, false, true, C]); t = (await info("los")).lease.paidUntil; await call(any, R, "collect", [l]); ok(!(await get(W2, "siteOf", [l])).on && (await hashOf("los")) === "0x", "a lease that ends also ends a website of the older service");
+});
+
+await part("audit 4: page off the name when dotNS refuses", async () => {
+  await setup(); await rent(ann, "haper", true); const n = node("haper");
+  await call(ann, W, "start", [n, false, "", 7n * U, C], SET); await call(server, W, "publish", [n, HASH]); await call(server, W, "publishSub", [n, "haper", "shop", HASH]); await call(ann, W, "setPlan", [n, false, true, C]);
+  t += T[0]; await refuse(true); await call(any, W, "collect", [n]); ok(!(await site("haper")).on && (await hashOf("haper")) === HASH, "the website ends, also when dotNS refuses");
+  await refuse(false); await call(any, W, "tidy", [n]); ok((await hashOf("haper")) === "0x" && (await get(L, "subsOf", [n])).length === 0, "anybody can take the page off afterwards");
+  await call(ann, R, "setContenthash", [n, HASH2]); await call(ann, L, "setSub", [n, "haper", "eigen", HASH2]); await call(any, W, "tidy", [n]);
+  ok((await hashOf("haper")) === HASH2 && (await get(L, "subsOf", [n])).length === 1, "what the tenant set since then stays");
+  await call(ann, W, "start", [n, false, "", 7n * U, C], SET); await call(server, W, "publish", [n, HASH]); await call(server, W, "publishSub", [n, "haper", "shop", HASH]);
+  await no("SiteOn", any, W, "tidy", [n], "a stranger takes a running page off"); await no("SiteOn", any, W, "close", [n], "a stranger closes a running website");
+  await no("NotYours", server, W, "publishSub", [n, "haper", "eigen", HASH], "the service takes over a subname of the tenant"); await no("NotYours", ann, L, "setSub", [n, "haper", "shop", HASH2], "the tenant takes over one of the service");
+  await call(ann, W, "setPlan", [n, false, true, C]); t += T[0]; await refuse(false, SETADDR, true); await call(any, W, "collect", [n]); await refuse(false, SETADDR, false);
+  ok((await get(L, "subsOf", [n])).length === 2 && (await hashOf("haper")) === "0x", "the page is off, one subname was refused"); await call(any, W, "tidy", [n]); ok((await get(L, "subsOf", [n])).map((x) => x.label).join() === "eigen", "that one can go later too");
+});
+
+await part("audit 4: limits of an offer", async () => {
+  await setup(); await rent(ann, "bod"); const n = node("bod"), end = (await info("bod")).lease.paidUntil;
+  await no("PriceChanged(5000000)", ben, R, "makeOffer", [n, 100n * U, false, t + DAY, C, 5n * U - 1n, 3n * U, 0], "a service fee above what the bidder saw", 10n * E);
+  await no("PriceChanged(3000000)", ben, R, "makeOffer", [n, 100n * U, false, t + DAY, C, 5n * U, 3n * U - 1n, 0], "a rent above what the bidder saw", 10n * E);
+  await call(ben, R, "makeOffer", [n, 100n * U, false, end, C, 5n * U, 3n * U, 20 * DAY], 10n * E);
+  t = end - 20 * DAY + 1; await no("TimeTooShort", ann, R, "acceptOffer", [0n], "accepting when hardly any paid time is left");
+  t -= 1; await call(ann, R, "acceptOffer", [0n]); ok((await info("bod")).lease.tenant === ben, "with the time the bidder asked for it goes through");
+});
+
+await part("audit 4: a second storage price", async () => {
+  await setup(); await rent(ann, "opslag", true); const n = node("opslag"); await call(ann, W, "start", [n, false, "", 7n * U, C], SET); await call(server, W, "publish", [n, HASH]);
+  await rent(ben, "grens", true); const g = node("grens"); await call(ben, W, "start", [g, false, "", 7n * U, C], SET); t += 1; await call(server, W, "publish", [g, HASH]);
+  const t0 = t; await call(admin, W, "proposeStorageRates", [{ month: 1n * U, year: 10n * U }, "a"]); t = t0 + 31 * DAY; await call(any, W, "collect", [g]); ok((await site("grens")).paid === 8n * U, "a period that begins at the very second the price starts: the new price"); await call(any, W, "collect", [n]);
+  ok((await site("opslag")).paid === 7n * U, "a period that began one second before the new price: the old one"); 
+  await call(admin, W, "proposeStorageRates", [{ month: 90n * U, year: 900n * U }, "b"]);
+  ok((await get(W, "storageRates"))[0] === 1n * U && (await get(W, "nextStorageRates"))[0] === 90n * U && (await get(W, "nextStorageAt")) === t + 30 * DAY, "a second proposal leaves the price of today as it is");
+  const due = (await site("opslag")).paidUntil; t = due + 3 * DAY; await call(any, W, "collect", [n]); ok((await site("opslag")).paid === 8n * U, "a job that runs late takes the price of the day the period began, not the new one");
+  await call(admin, W, "proposeStorageRates", [{ month: 2n * U, year: 20n * U }, "c"]); await call(admin, W, "proposeStorageRates", [{ month: 3n * U, year: 30n * U }, "d"]);
+  ok((await get(W, "nextStorageRates"))[0] === 3n * U && (await get(W, "storageRates"))[0] === 90n * U, "a correction replaces the one that did not start yet");
+});
+
+await part("audit 4: settings", async () => {
+  await setup(); const args = (o = {}) => [o.owner ?? admin, o.fees ?? fees, o.coins ?? [C, C2], { ...times, ...o.times }, RATE, TIERS];
+  for (const [o, w] of [[{ coins: [C, C] }, "the same coin twice"], [{ times: { review: 0 } }, "no time to review"], [{ times: { linkDelay: 0 } }, "no time before a new link"], [{ fees: NATIVE }, "no income account"]])
+    await deploy("NameRent", args(o)).then(() => ok(false, `${w}: was NOT refused`), (e) => ok(e.message === "BadValue", `${w}: refused`));
+  await deploy("NameWeb", [R, [C, C2], NATIVE, webTimes, WEB, SET]).then(() => ok(false, "no publisher: was NOT refused"), (e) => ok(e.message === "BadValue", "no publisher: refused"));
+  await no("BadValue", admin, W, "setPublisher", [NATIVE], "the publisher is nobody");
+  const M = V.maxUint128; for (const [x, w] of [[[], "no scale"], [[{ upTo: 0n, bps: 500 }, { upTo: M, bps: 1 }], "a first part of nothing"], [[{ upTo: 9n, bps: 100 }, { upTo: M, bps: 200 }], "a scale that goes up"], [[{ upTo: 9n, bps: 100 }, { upTo: 9n, bps: 50 }, { upTo: M, bps: 1 }], "two parts with the same end"], [[{ upTo: 9n, bps: 100 }], "a scale that ends"]]) await no("BadValue", admin, R, "setTiers", [x], w);
+  await call(admin, R, "setTiers", [[{ upTo: 100n * U, bps: 2000 }, { upTo: 200n * U, bps: 1000 }, { upTo: M, bps: 100 }]]); ok((await get(R, "tiers")).length === 3 && (await get(R, "feeFor", [300n * U])) === 31n * U, "a new scale replaces the old one: 20 + 10 + 1");
+  ok((await call(admin, R, "setManager", [cas, true])).names.join() === "ManagerSet", "a new manager can be seen on the chain");
+  await no("BadValue", admin, R, "moveNames", [[]], "moving nothing"); await rent(ann, "x1"); await rent(ben, "x2");
+  const L2 = await deploy("NameLink", [R, TLD, [D, D, D, D, D, D]]); await call(admin, R, "proposeLink", [L2]); ok((await get(R, "nextLink"))[0] === V.getAddress(L2) && (await get(R, "nextLink"))[1] === t + T[6], "an announced link can be seen, with its day");
+  t += T[6]; await call(admin, R, "applyLink"); await no("TooEarly", admin, R, "applyLink", [], "the same change twice"); await call(admin, D, "set", [10n * E, 1n, false]);
+  await no("BadValue", admin, R, "moveNames", [[node("x1"), node("x2")]], "a fee that cannot be shared out", 3n); await no("NotTenant", ann, R, "moveNames", [[node("x1"), node("x2")]], "a tenant moves the name of someone else", 2n);
+  await call(ann, R, "moveNames", [[node("x1")]], 1n); ok(V.isAddressEqual(await get(R, "linkOf", [node("x1")]), L2) && V.isAddressEqual(await get(R, "linkOf", [node("x2")]), L), "a tenant moves the own name"); await no("BadValue", ann, R, "moveNames", [[node("x1")]], "moving it again", 1n);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
